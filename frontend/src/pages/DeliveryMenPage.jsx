@@ -43,6 +43,26 @@ const DeliveryMenPage = () => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
     };
 
+    const handleRemoveDeliveryMan = async (deliveryManId, name) => {
+        if (!window.confirm(`Remove access for ${name}?`)) return;
+        try {
+            const token = localStorage.getItem('token');
+            const response = await fetch(`${API_BASE_URL}/api/seller/delivery-men/${deliveryManId}`, {
+                method: 'DELETE',
+                headers: { 'x-auth-token': token }
+            });
+            if (response.ok) {
+                setDeliveryMen(deliveryMen.filter((dm) => dm._id !== deliveryManId));
+            } else {
+                const err = await response.json();
+                alert(err.message || 'Failed to remove delivery partner');
+            }
+        } catch (error) {
+            console.error('Error removing delivery man:', error);
+            alert('An error occurred while removing access');
+        }
+    };
+
     const handleSubmit = async (e) => {
         e.preventDefault();
         setSubmitting(true);
@@ -136,7 +156,11 @@ const DeliveryMenPage = () => {
                                     </div>
                                 </div>
                                 <div className="mt-6 pt-6 border-t border-neutral-100 flex justify-end">
-                                    <button className="text-neutral-400 hover:text-red-600 transition-colors text-sm flex items-center gap-1">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleRemoveDeliveryMan(dm._id, dm.name)}
+                                        className="text-neutral-400 hover:text-red-600 transition-colors text-sm flex items-center gap-1"
+                                    >
                                         <Trash2 size={14} /> Remove Access
                                     </button>
                                 </div>

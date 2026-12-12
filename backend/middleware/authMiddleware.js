@@ -1,20 +1,16 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { getJwtSecret } = require('../config/auth');
 
-module.exports = async function (req, res, next) {
-    // Get token from header
+module.exports = async function authMiddleware(req, res, next) {
     const token = req.header('x-auth-token');
 
-    // Check if not token
     if (!token) {
         return res.status(401).json({ message: 'No token, authorization denied' });
     }
 
-    // Verify token
     try {
-        const decoded = jwt.verify(token, process.env.JWT_SECRET || 'secret');
-
-        // Fetch user from DB to get latest role
+        const decoded = jwt.verify(token, getJwtSecret());
         const user = await User.findById(decoded.user.id).select('-password');
 
         if (!user) {
@@ -23,7 +19,7 @@ module.exports = async function (req, res, next) {
 
         req.user = user;
         next();
-    } catch (err) {
+    } catch {
         res.status(401).json({ message: 'Token is not valid' });
     }
 };

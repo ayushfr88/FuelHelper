@@ -1,11 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { X, Fuel, ArrowRight, Zap } from 'lucide-react';
+import { X, Fuel, ArrowRight, Zap, MapPin } from 'lucide-react';
 import Button from '../ui/Button';
 import { API_BASE_URL } from '../../config/api';
 
-const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
+const OrderModal = ({ isOpen, onClose, station, initialValues, defaultAddress = '', onOrderSuccess }) => {
     const [fuelType, setFuelType] = useState('diesel');
     const [quantity, setQuantity] = useState('');
+    const [deliveryAddress, setDeliveryAddress] = useState('');
     const [totalPrice, setTotalPrice] = useState(0);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
@@ -23,28 +24,33 @@ const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
                 const data = await res.json();
                 setWalletBalance(data.walletBalance || 0);
             }
-        } catch (e) {
+        } catch {
             console.error('Error fetching wallet balance');
         }
     };
 
+    const stationType = station?.type;
+
     useEffect(() => {
         if (isOpen) {
             fetchWallet();
-            // Reset state when modal opens
             if (initialValues) {
                 setFuelType(initialValues.fuelType);
-                setQuantity(initialValues.quantity);
+                setQuantity(String(initialValues.quantity));
             } else {
-                setFuelType(station?.type === 'ev' ? 'ev' : 'diesel');
+                setFuelType(stationType === 'ev' ? 'ev' : 'diesel');
                 setQuantity('');
             }
+            const usableAddress = defaultAddress && !['Detecting location...', 'Location access required', 'Unable to retrieve location', 'Geolocation not supported', 'Address unavailable', 'Address not found', 'Location not found'].includes(defaultAddress)
+                ? defaultAddress
+                : '';
+            setDeliveryAddress(usableAddress);
             setTotalPrice(0);
             setUseWallet(false);
             setError(null);
             setSuccess(false);
         }
-    }, [isOpen, initialValues]);
+    }, [isOpen, initialValues, stationType, defaultAddress]);
 
     useEffect(() => {
         if (!station || !quantity) {
@@ -52,10 +58,15 @@ const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
             return;
         }
 
-        const price = fuelType === 'ev' 
-            ? station.evPricePerKwh 
+        const price = fuelType === 'ev'
+            ? station.evPricePerKwh
             : (fuelType === 'diesel' ? station.dieselPrice : station.petrolPrice);
-        setTotalPrice(price * parseFloat(quantity));
+        const parsedQty = parseFloat(quantity);
+        if (!Number.isFinite(price) || !Number.isFinite(parsedQty) || parsedQty <= 0) {
+            setTotalPrice(0);
+            return;
+        }
+        setTotalPrice(price * parsedQty);
     }, [fuelType, quantity, station]);
 
     if (!isOpen || !station) return null;
@@ -67,13 +78,6 @@ const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
 
         try {
             const token = localStorage.getItem('token');
-            console.log("Placing order with payload:", {
-                stationId: station._id,
-                fuelType,
-                quantity: parseFloat(quantity),
-                useWallet
-            });
-
             const response = await fetch(`${API_BASE_URL}/api/orders`, {
                 method: 'POST',
                 headers: {
@@ -84,7 +88,8 @@ const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
                     stationId: station._id,
                     fuelType,
                     quantity: parseFloat(quantity),
-                    useWallet
+                    useWallet,
+                    deliveryAddress
                 })
             });
 
@@ -94,10 +99,12 @@ const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
             }
 
             setSuccess(true);
+            if (onOrderSuccess) {
+                onOrderSuccess();
+            }
             setTimeout(() => {
                 onClose();
-            }, 2000);
-
+            }, 1800);
         } catch (err) {
             setError(err.message);
         } finally {
@@ -107,8 +114,7 @@ const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-            <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-200">
-                {/* Header */}
+            <div className="bg-white rounded-2xl w-full max-w-md overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-200 max-h-[90vh] overflow-y-auto">
                 <div className="p-6 border-b border-neutral-100 flex justify-between items-center">
                     <div>
                         <h2 className="text-xl font-bold text-neutral-900">Place Order</h2>
@@ -126,12 +132,11 @@ const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
                         </div>
                         <h3 className="text-2xl font-bold text-neutral-900 mb-2">Order Confirmed!</h3>
                         <p className="text-neutral-500">
-                            {station?.type === 'ev' ? 'Your EV station reservation is confirmed.' : 'Your fuel is on the way.'}
+                            {station?.type === 'ev' ? 'Your EV station reservation is confirmed.' : 'Your fuel request has been sent to the station.'}
                         </p>
                     </div>
                 ) : (
-                    <form onSubmit={handleSubmit} className="p-6 space-y-6">
-                        {/* Fuel Type Selection */}
+                    <form onSubmit={handleSubmit} className="p-6 space-y-5">
                         <div className="space-y-3">
                             <label className="text-sm font-semibold text-neutral-700">
                                 {station?.type === 'ev' ? 'Service Type' : 'Select Fuel Type'}
@@ -153,7 +158,7 @@ const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
                                             className={`p-4 rounded-xl border-2 transition-all text-left ${fuelType === 'diesel' ? 'border-green-500 bg-green-50' : 'border-neutral-200 hover:border-green-200'}`}
                                         >
                                             <div className="font-bold text-neutral-900">Diesel</div>
-                                            <div className="text-sm text-neutral-500">₹{station.dieselPrice}/L</div>
+                                            <div className="text-sm text-neutral-500">₹{station.dieselPrice ?? 'N/A'}/L</div>
                                         </button>
                                         <button
                                             type="button"
@@ -161,15 +166,14 @@ const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
                                             className={`p-4 rounded-xl border-2 transition-all text-left ${fuelType === 'petrol' ? 'border-green-500 bg-green-50' : 'border-neutral-200 hover:border-green-200'}`}
                                         >
                                             <div className="font-bold text-neutral-900">Petrol</div>
-                                            <div className="text-sm text-neutral-500">₹{station.petrolPrice}/L</div>
+                                            <div className="text-sm text-neutral-500">₹{station.petrolPrice ?? 'N/A'}/L</div>
                                         </button>
                                     </>
                                 )}
                             </div>
                         </div>
 
-                        {/* Quantity Input */}
-                        <div className="space-y-3">
+                        <div className="space-y-2">
                             <label className="text-sm font-semibold text-neutral-700">
                                 {station?.type === 'ev' ? 'Quantity (kw)' : 'Quantity (Litres)'}
                             </label>
@@ -190,24 +194,34 @@ const OrderModal = ({ isOpen, onClose, station, initialValues }) => {
                             </div>
                         </div>
 
-                        {/* Total Price Display */}
-                        <div className="bg-neutral-900 rounded-xl p-6 text-white flex justify-between items-center mb-4">
+                        <div className="space-y-2">
+                            <label className="text-sm font-semibold text-neutral-700 flex items-center gap-1.5">
+                                <MapPin size={14} className="text-primary" /> Delivery Address
+                            </label>
+                            <input
+                                type="text"
+                                required
+                                value={deliveryAddress}
+                                onChange={(e) => setDeliveryAddress(e.target.value)}
+                                placeholder="Enter delivery location / landmark"
+                                className="w-full p-3 bg-neutral-50 border border-neutral-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all text-sm"
+                            />
+                        </div>
+
+                        <div className="bg-neutral-900 rounded-xl p-6 text-white flex justify-between items-center">
                             <span className="text-neutral-400 font-medium">Total Price</span>
                             <span className="text-2xl font-bold">₹{totalPrice.toFixed(2)}</span>
                         </div>
 
-                        {/* Wallet Payment Option */}
                         <div className="bg-neutral-50 rounded-xl p-4 border border-neutral-200">
                             <div className="flex justify-between items-center mb-2">
-                                <span className="font-semibold text-neutral-800 flex items-center gap-2">
-                                    Wallet Balance
-                                </span>
+                                <span className="font-semibold text-neutral-800">Wallet Balance</span>
                                 <span className="font-bold">₹{walletBalance.toFixed(2)}</span>
                             </div>
                             <label className="flex items-center gap-2 cursor-pointer">
-                                <input 
-                                    type="checkbox" 
-                                    checked={useWallet} 
+                                <input
+                                    type="checkbox"
+                                    checked={useWallet}
                                     onChange={(e) => setUseWallet(e.target.checked)}
                                     className="w-4 h-4 text-green-600 bg-white border-neutral-300 rounded focus:ring-green-500 focus:ring-2 cursor-pointer"
                                 />

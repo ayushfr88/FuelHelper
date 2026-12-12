@@ -3,8 +3,6 @@ const Transaction = require('../models/Transaction');
 const Razorpay = require('razorpay');
 const crypto = require('crypto');
 
-// Lazy-initialize Razorpay so a missing .env key produces a clear per-request
-// error instead of crashing the whole server on startup.
 let _razorpay = null;
 function getRazorpay() {
     if (_razorpay) return _razorpay;
@@ -16,6 +14,17 @@ function getRazorpay() {
     _razorpay = new Razorpay({ key_id, key_secret });
     return _razorpay;
 }
+
+/**
+ * Verify Razorpay HMAC SHA-256 payment signature.
+ */
+function verifyRazorpaySignature(orderId, paymentId, signature, secret) {
+    const shasum = crypto.createHmac('sha256', secret);
+    shasum.update(`${orderId}|${paymentId}`);
+    return shasum.digest('hex') === signature;
+}
+
+exports.verifyRazorpaySignature = verifyRazorpaySignature;
 
 // @desc    Get current user's wallet balance
 // @route   GET /api/wallet
@@ -29,7 +38,7 @@ exports.getWalletBalance = async (req, res) => {
         res.json({ walletBalance: user.walletBalance });
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -40,19 +49,18 @@ exports.createPaymentIntent = async (req, res) => {
     try {
         const { amount } = req.body;
         const parsedAmount = parseFloat(amount);
-        if (!parsedAmount || isNaN(parsedAmount) || parsedAmount <= 0) {
-            return res.status(400).json({ message: 'Valid amount is required' });
+        if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > 100000) {
+            return res.status(400).json({ message: 'Valid amount between ₹1 and ₹1,00,000 is required' });
         }
 
         const options = {
-            amount: Math.round(parsedAmount * 100), // amount in paise
+            amount: Math.round(parsedAmount * 100),
             currency: 'INR',
-            receipt: 'receipt_' + Date.now()
+            receipt: `receipt_${Date.now()}`
         };
 
         const order = await getRazorpay().orders.create(options);
 
-        // Persist transaction record tying order to the authenticated user
         await Transaction.create({
             userId: req.user.id,
             razorpayOrderId: order.id,
@@ -84,27 +92,19 @@ exports.verifyPayment = async (req, res) => {
             return res.status(500).json({ message: 'Payment gateway configuration error' });
         }
 
-        // Verify cryptographic signature
-        const shasum = crypto.createHmac('sha256', secret);
-        shasum.update(`${razorpay_order_id}|${razorpay_payment_id}`);
-        const digest = shasum.digest('hex');
-
-        if (digest !== razorpay_signature) {
-            return res.status(400).json({ message: 'Transaction not legit!' });
+        if (!verifyRazorpaySignature(razorpay_order_id, razorpay_payment_id, razorpay_signature, secret)) {
+            return res.status(400).json({ message: 'Transaction signature verification failed' });
         }
 
-        // Look up the transaction record tied to this order
         const transaction = await Transaction.findOne({ razorpayOrderId: razorpay_order_id });
         if (!transaction) {
             return res.status(404).json({ message: 'Payment intent record not found' });
         }
 
-        // Ensure current user is the owner of the payment
         if (transaction.userId.toString() !== req.user.id) {
             return res.status(403).json({ message: 'Unauthorized payment verification' });
         }
 
-        // Idempotency check: if already completed, do not credit twice
         if (transaction.status === 'completed') {
             const user = await User.findById(req.user.id);
             return res.json({
@@ -114,11 +114,9 @@ exports.verifyPayment = async (req, res) => {
             });
         }
 
-        // Fetch Razorpay order to confirm amount
         const order = await getRazorpay().orders.fetch(razorpay_order_id);
         const amountAdded = order.amount / 100;
 
-        // Atomically update user wallet balance
         const updatedUser = await User.findByIdAndUpdate(
             req.user.id,
             { $inc: { walletBalance: amountAdded } },
@@ -129,7 +127,6 @@ exports.verifyPayment = async (req, res) => {
             return res.status(404).json({ message: 'User not found' });
         }
 
-        // Update transaction status
         transaction.status = 'completed';
         transaction.razorpayPaymentId = razorpay_payment_id;
         await transaction.save();

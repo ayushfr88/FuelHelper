@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check, X, Clock, User, Droplet, Calendar, Filter, Zap } from 'lucide-react';
+import { ArrowLeft, Check, X, Clock, User, Droplet, Calendar, Zap, MapPin } from 'lucide-react';
 import Button from '../components/ui/Button';
 import { API_BASE_URL } from '../config/api';
 
@@ -11,15 +11,7 @@ const StationOrdersPage = () => {
     const [deliveryMen, setDeliveryMen] = useState([]);
     const [loading, setLoading] = useState(true);
 
-    useEffect(() => {
-        const token = localStorage.getItem('token');
-        if (token) {
-            fetchOrders(token);
-            fetchDeliveryMen(token);
-        }
-    }, [stationId, navigate]);
-
-    const fetchDeliveryMen = async (token) => {
+    const fetchDeliveryMen = useCallback(async (token) => {
         try {
             const response = await fetch(`${API_BASE_URL}/api/seller/delivery-men`, {
                 headers: { 'x-auth-token': token }
@@ -29,9 +21,38 @@ const StationOrdersPage = () => {
                 setDeliveryMen(data);
             }
         } catch (error) {
-            console.error("Error fetching delivery men:", error);
+            console.error('Error fetching delivery men:', error);
         }
-    };
+    }, []);
+
+    const fetchOrders = useCallback(async (token) => {
+        try {
+            const response = await fetch(`${API_BASE_URL}/api/orders/station/${stationId}`, {
+                headers: { 'x-auth-token': token }
+            });
+
+            if (response.ok) {
+                const data = await response.json();
+                setOrders(data);
+            } else {
+                console.error('Failed to fetch orders');
+            }
+        } catch (error) {
+            console.error('Error fetching orders:', error);
+        } finally {
+            setLoading(false);
+        }
+    }, [stationId]);
+
+    useEffect(() => {
+        const token = localStorage.getItem('token');
+        if (token) {
+            fetchOrders(token);
+            fetchDeliveryMen(token);
+        } else {
+            setLoading(false);
+        }
+    }, [fetchOrders, fetchDeliveryMen]);
 
     const handleAssignDelivery = async (orderId, deliveryManId) => {
         try {
@@ -47,33 +68,14 @@ const StationOrdersPage = () => {
 
             if (response.ok) {
                 const updatedOrder = await response.json();
-                setOrders(orders.map(o => o._id === updatedOrder._id ? updatedOrder : o));
-                alert("Delivery man assigned successfully!");
+                setOrders((prev) => prev.map((o) => (o._id === updatedOrder._id ? updatedOrder : o)));
+                alert('Delivery man assigned successfully!');
             } else {
                 const err = await response.json();
-                alert(err.message || "Failed to assign delivery man");
+                alert(err.message || 'Failed to assign delivery man');
             }
         } catch (error) {
-            console.error("Error assigning delivery man:", error);
-        }
-    };
-
-    const fetchOrders = async (token) => {
-        try {
-            const response = await fetch(`${API_BASE_URL}/api/orders/station/${stationId}`, {
-                headers: { 'x-auth-token': token }
-            });
-
-            if (response.ok) {
-                const data = await response.json();
-                setOrders(data);
-            } else {
-                console.error("Failed to fetch orders");
-            }
-        } catch (error) {
-            console.error("Error fetching orders:", error);
-        } finally {
-            setLoading(false);
+            console.error('Error assigning delivery man:', error);
         }
     };
 
@@ -91,12 +93,13 @@ const StationOrdersPage = () => {
 
             if (response.ok) {
                 const updatedOrder = await response.json();
-                setOrders(orders.map(o => o._id === updatedOrder._id ? updatedOrder : o));
+                setOrders((prev) => prev.map((o) => (o._id === updatedOrder._id ? updatedOrder : o)));
             } else {
-                alert("Failed to update order status");
+                const err = await response.json();
+                alert(err.message || 'Failed to update order status');
             }
         } catch (error) {
-            console.error("Error updating status:", error);
+            console.error('Error updating status:', error);
         }
     };
 
@@ -113,8 +116,8 @@ const StationOrdersPage = () => {
 
     if (loading) return <div className="p-8 text-center text-neutral-500">Loading orders...</div>;
 
-    const pendingOrders = orders.filter(o => o.status === 'pending');
-    const pastOrders = orders.filter(o => o.status !== 'pending');
+    const pendingOrders = orders.filter((o) => o.status === 'pending');
+    const pastOrders = orders.filter((o) => o.status !== 'pending');
 
     return (
         <div className="min-h-screen bg-neutral-50 p-4 sm:p-8">
@@ -138,7 +141,7 @@ const StationOrdersPage = () => {
                         </div>
                     ) : (
                         <div className="space-y-4">
-                            {pendingOrders.map(order => (
+                            {pendingOrders.map((order) => (
                                 <div key={order._id} className="bg-white rounded-xl shadow-sm border border-neutral-200 p-6 flex flex-col sm:flex-row justify-between gap-6 border-l-4 border-l-yellow-400">
                                     <div className="space-y-3">
                                         <div className="flex items-center gap-2">
@@ -147,6 +150,9 @@ const StationOrdersPage = () => {
                                             </span>
                                             <span className="text-xs text-neutral-400">
                                                 {new Date(order.createdAt).toLocaleString()}
+                                            </span>
+                                            <span className="text-xs font-medium bg-neutral-100 text-neutral-700 px-2 py-0.5 rounded capitalize">
+                                                {order.paymentMethod || 'cash'}
                                             </span>
                                         </div>
                                         <div>
@@ -162,6 +168,11 @@ const StationOrdersPage = () => {
                                                     {order.quantity} {order.fuelType === 'ev' ? 'kw' : 'Liters'}
                                                 </div>
                                             </div>
+                                            {order.deliveryAddress && (
+                                                <div className="flex items-center gap-1.5 text-xs text-neutral-500 mt-2">
+                                                    <MapPin size={12} /> {order.deliveryAddress}
+                                                </div>
+                                            )}
                                         </div>
                                         <div className="text-xl font-bold text-neutral-900">
                                             ₹{order.totalPrice.toLocaleString()}
@@ -202,62 +213,72 @@ const StationOrdersPage = () => {
                             </div>
                         ) : (
                             <div className="divide-y divide-neutral-100">
-                                {pastOrders.map(order => (
-                                    <div key={order._id} className="p-4 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hover:bg-neutral-50 transition-colors">
-                                        <div>
-                                            <div className="flex items-center gap-3 mb-1">
-                                                <span className={`px-2 py-0.5 rounded text-xs font-bold uppercase ${getStatusColor(order.status)}`}>
-                                                    {order.status}
-                                                </span>
-                                                <span className="text-xs text-neutral-400">
-                                                    {new Date(order.createdAt).toLocaleDateString()}
-                                                </span>
-                                            </div>
-                                            <div className="font-medium text-neutral-900">
-                                                {order.quantity}{order.fuelType === 'ev' ? 'kw' : 'L'} {order.fuelType === 'ev' ? 'EV Charging' : order.fuelType} • ₹{order.totalPrice}
-                                            </div>
-                                            <div className="text-sm text-neutral-500">
-                                                Customer: {order.customerId?.name}
-                                            </div>
-                                            {order.deliveryManId && (
-                                                <div className="text-xs font-bold text-orange-600 mt-1 flex items-center gap-1">
-                                                    <User size={12} /> Assigned to: {deliveryMen.find(dm => dm._id === order.deliveryManId)?.name || 'Delivery Specialist'}
-                                                    <span className="text-neutral-400 capitalize">({order.deliveryStatus.replace(/_/g, ' ')})</span>
+                                {pastOrders.map((order) => {
+                                    const assignedName = order.deliveryManId?.name || deliveryMen.find((dm) => dm._id === order.deliveryManId)?.name || 'Delivery Specialist';
+                                    return (
+                                        <div key={order._id} className="p-4 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hover:bg-neutral-50 transition-colors">
+                                            <div>
+                                                <div className="flex items-center gap-3 mb-1">
+                                                    <span className={`px-2 py-0.5 rounded text-xs font-bold uppercase ${getStatusColor(order.status)}`}>
+                                                        {order.status}
+                                                    </span>
+                                                    <span className="text-xs text-neutral-400">
+                                                        {new Date(order.createdAt).toLocaleDateString()}
+                                                    </span>
+                                                    <span className="text-xs text-neutral-500 capitalize">
+                                                        {order.paymentMethod || 'cash'} • {order.paymentStatus}
+                                                    </span>
                                                 </div>
-                                            )}
-                                        </div>
+                                                <div className="font-medium text-neutral-900">
+                                                    {order.quantity}{order.fuelType === 'ev' ? 'kw' : 'L'} {order.fuelType === 'ev' ? 'EV Charging' : order.fuelType} • ₹{order.totalPrice}
+                                                </div>
+                                                <div className="text-sm text-neutral-500">
+                                                    Customer: {order.customerId?.name || 'Unknown'}
+                                                </div>
+                                                {order.deliveryAddress && (
+                                                    <div className="text-xs text-neutral-500 mt-0.5 flex items-center gap-1">
+                                                        <MapPin size={12} /> {order.deliveryAddress}
+                                                    </div>
+                                                )}
+                                                {order.deliveryManId && (
+                                                    <div className="text-xs font-bold text-orange-600 mt-1 flex items-center gap-1">
+                                                        <User size={12} /> Assigned to: {assignedName}
+                                                        <span className="text-neutral-400 capitalize">({order.deliveryStatus.replace(/_/g, ' ')})</span>
+                                                    </div>
+                                                )}
+                                            </div>
 
-                                        <div className="flex flex-col gap-2 items-end">
-                                            {order.status === 'accepted' && !order.deliveryManId && (
-                                                <div className="flex flex-col gap-2">
-                                                    <select 
-                                                        className="text-xs p-2 rounded border border-neutral-200 outline-none focus:border-green-500"
-                                                        onChange={(e) => {
-                                                            if (e.target.value) handleAssignDelivery(order._id, e.target.value);
-                                                        }}
-                                                        defaultValue=""
+                                            <div className="flex flex-col gap-2 items-end">
+                                                {order.status === 'accepted' && !order.deliveryManId && (
+                                                    <div className="flex flex-col gap-2">
+                                                        <select
+                                                            className="text-xs p-2 rounded border border-neutral-200 outline-none focus:border-green-500"
+                                                            onChange={(e) => {
+                                                                if (e.target.value) handleAssignDelivery(order._id, e.target.value);
+                                                            }}
+                                                            defaultValue=""
+                                                        >
+                                                            <option value="" disabled>Assign Delivery Man</option>
+                                                            {deliveryMen.map((dm) => (
+                                                                <option key={dm._id} value={dm._id}>{dm.name}</option>
+                                                            ))}
+                                                        </select>
+                                                    </div>
+                                                )}
+
+                                                {order.status === 'accepted' && (
+                                                    <Button
+                                                        size="sm"
+                                                        onClick={() => handleStatusUpdate(order._id, 'completed')}
+                                                        className="bg-neutral-900 text-white hover:bg-neutral-800"
                                                     >
-                                                        <option value="" disabled>Assign Delivery Man</option>
-                                                        {deliveryMen.map(dm => (
-                                                            <option key={dm._id} value={dm._id}>{dm.name}</option>
-                                                        ))}
-                                                    </select>
-                                                </div>
-                                            )}
-
-                                            {/* Optional: Add "Mark Completed" button for accepted orders */}
-                                            {order.status === 'accepted' && (
-                                                <Button
-                                                    size="sm"
-                                                    onClick={() => handleStatusUpdate(order._id, 'completed')}
-                                                    className="bg-neutral-900 text-white hover:bg-neutral-800"
-                                                >
-                                                    Mark Done
-                                                </Button>
-                                            )}
+                                                        Mark Done
+                                                    </Button>
+                                                )}
+                                            </div>
                                         </div>
-                                    </div>
-                                ))}
+                                    );
+                                })}
                             </div>
                         )}
                     </div>

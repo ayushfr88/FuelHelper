@@ -4,19 +4,24 @@ import Button from '../ui/Button';
 import { Fuel, RefreshCw, ArrowRight } from 'lucide-react';
 
 const DashboardHero = ({ nearbyStations = [], onOrderClick, lastOrder }) => {
+    const canRepeatOrder = Boolean(lastOrder && lastOrder.stationId);
+    const nearestFuelStation = nearbyStations.find((s) => s.type !== 'ev' && s.dieselPrice);
+    const displayDieselPrice = nearestFuelStation ? `₹${nearestFuelStation.dieselPrice}` : 'Live';
+
+    const scrollToStations = () => {
+        document.getElementById('nearby-stations')?.scrollIntoView({ behavior: 'smooth' });
+    };
 
     const handleOrderNow = () => {
         if (nearbyStations.length > 0 && onOrderClick) {
-            // Select the first station (nearest)
             onOrderClick(nearbyStations[0]);
         } else {
-            // Optional: Scroll to list or show message if no stations
-            document.getElementById('nearby-stations')?.scrollIntoView({ behavior: 'smooth' });
+            scrollToStations();
         }
     };
 
     const handleRepeatOrder = () => {
-        if (lastOrder && onOrderClick) {
+        if (canRepeatOrder && onOrderClick) {
             onOrderClick(lastOrder.stationId, {
                 fuelType: lastOrder.fuelType,
                 quantity: lastOrder.quantity
@@ -26,10 +31,8 @@ const DashboardHero = ({ nearbyStations = [], onOrderClick, lastOrder }) => {
 
     return (
         <div className="bg-white rounded-3xl p-8 md:p-12 shadow-xl shadow-neutral-100/50 border border-neutral-100 mb-12 flex flex-col md:flex-row gap-12 items-center overflow-hidden relative">
-            {/* Background Decoration */}
             <div className="absolute top-0 right-0 w-1/2 h-full bg-gradient-to-l from-green-50/50 to-transparent pointer-events-none"></div>
 
-            {/* Left Content */}
             <div className="flex-1 space-y-8 relative z-10 text-center md:text-left">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-green-50 text-green-700 text-xs font-semibold uppercase tracking-wider">
                     <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
@@ -56,16 +59,15 @@ const DashboardHero = ({ nearbyStations = [], onOrderClick, lastOrder }) => {
                     <Button
                         variant="outline"
                         onClick={handleRepeatOrder}
-                        disabled={!lastOrder}
+                        disabled={!canRepeatOrder}
                         className="border-2 py-4 px-8 text-lg hover:border-primary hover:text-primary disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                         <RefreshCw className="mr-2" size={20} />
-                        {lastOrder ? 'Repeat Last Order' : 'No Previous Order'}
+                        {canRepeatOrder ? 'Repeat Last Order' : 'No Previous Order'}
                     </Button>
                 </div>
             </div>
 
-            {/* Right Card */}
             <div className="flex-1 w-full relative z-10">
                 <motion.div
                     initial={{ opacity: 0, y: 20 }}
@@ -88,25 +90,31 @@ const DashboardHero = ({ nearbyStations = [], onOrderClick, lastOrder }) => {
                         <h3 className="text-2xl font-bold mb-2">Priority Business Delivery</h3>
                         <p className="text-neutral-300 text-sm mb-4">Get bulk fuel delivered to your fleet within 2 hours.</p>
 
-                        <button className="text-white font-medium hover:text-green-400 transition-colors flex items-center gap-2 group">
+                        <button
+                            type="button"
+                            onClick={scrollToStations}
+                            className="text-white font-medium hover:text-green-400 transition-colors flex items-center gap-2 group"
+                        >
                             Learn more <ArrowRight size={16} className="group-hover:translate-x-1 transition-transform" />
                         </button>
                     </div>
                 </motion.div>
 
-                {/* Floating Badge */}
                 <motion.div
                     initial={{ scale: 0 }}
                     animate={{ scale: 1 }}
-                    transition={{ delay: 0.4, type: "spring" }}
+                    transition={{ delay: 0.4, type: 'spring' }}
                     className="absolute -top-4 -right-4 bg-white p-4 rounded-xl shadow-lg flex items-center gap-3 border border-neutral-100 hidden md:flex"
                 >
                     <div className="w-10 h-10 bg-green-100 rounded-full flex items-center justify-center text-green-600">
                         <Fuel size={20} />
                     </div>
                     <div>
-                        <p className="text-xs text-neutral-500 font-semibold uppercase">Current Price</p>
-                        <p className="text-lg font-bold text-neutral-900">₹94.50<span className="text-xs text-neutral-400 font-normal">/L</span></p>
+                        <p className="text-xs text-neutral-500 font-semibold uppercase">Nearby Diesel</p>
+                        <p className="text-lg font-bold text-neutral-900">
+                            {displayDieselPrice}
+                            {nearestFuelStation && <span className="text-xs text-neutral-400 font-normal">/L</span>}
+                        </p>
                     </div>
                 </motion.div>
             </div>

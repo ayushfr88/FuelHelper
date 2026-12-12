@@ -134,10 +134,13 @@ const DeliveryManDashboard = () => {
                                             <Phone size={14} className="text-neutral-400" />
                                             {task.customerId?.phone || 'No phone'}
                                         </div>
-                                        <div className="flex items-start gap-2 text-sm text-neutral-600">
+                                        <div className="flex items-start gap-2 text-sm text-neutral-600 mb-2">
                                             <MapPin size={14} className="text-neutral-400 mt-0.5 shrink-0" />
-                                            <span>{task.customerId?.address || 'Address not provided'}</span>
+                                            <span>{task.deliveryAddress || task.customerId?.address || 'Address not provided'}</span>
                                         </div>
+                                        <span className="inline-block text-xs font-semibold px-2 py-0.5 rounded bg-neutral-100 text-neutral-700 capitalize">
+                                            Payment: {task.paymentMethod || 'cash'} ({task.paymentStatus || 'unpaid'})
+                                        </span>
                                     </div>
 
                                     {/* Station Details */}

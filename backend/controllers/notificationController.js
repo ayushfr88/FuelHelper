@@ -1,4 +1,5 @@
 const Notification = require('../models/Notification');
+const mongoose = require('mongoose');
 
 // @desc    Get user notifications
 // @route   GET /api/notifications
@@ -7,11 +8,11 @@ exports.getUserNotifications = async (req, res) => {
     try {
         const notifications = await Notification.find({ userId: req.user.id })
             .sort({ createdAt: -1 })
-            .limit(20); // Limit to recent 20
+            .limit(20);
         res.json(notifications);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -20,14 +21,17 @@ exports.getUserNotifications = async (req, res) => {
 // @access  Private
 exports.markAsRead = async (req, res) => {
     try {
-        let notification = await Notification.findById(req.params.id);
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid notification ID' });
+        }
 
+        const notification = await Notification.findById(req.params.id);
         if (!notification) {
             return res.status(404).json({ message: 'Notification not found' });
         }
 
         if (notification.userId.toString() !== req.user.id) {
-            return res.status(401).json({ message: 'Not authorized' });
+            return res.status(403).json({ message: 'Not authorized' });
         }
 
         notification.isRead = true;
@@ -36,6 +40,6 @@ exports.markAsRead = async (req, res) => {
         res.json(notification);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
     }
 };

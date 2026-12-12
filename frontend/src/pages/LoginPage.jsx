@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Mail, Lock, ArrowLeft, Droplet } from 'lucide-react';
+import { Mail, Lock, ArrowLeft } from 'lucide-react';
 import Button from '../components/ui/Button';
 import Logo from '../components/ui/Logo';
 import { Link, useNavigate } from 'react-router-dom';

@@ -1,19 +1,17 @@
 const Order = require('../models/Order');
 const Station = require('../models/Station');
+const User = require('../models/User');
 const mongoose = require('mongoose');
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 // @desc    Get seller earnings
 // @route   GET /api/seller/earnings
 // @access  Private (Seller only)
 exports.getEarnings = async (req, res) => {
     try {
-        if (req.user.role !== 'seller') {
-            return res.status(403).json({ message: 'Not authorized' });
-        }
-
         const sellerId = req.user.id;
 
-        // Aggregate earnings for this seller from completed & paid orders
         const stats = await Order.aggregate([
             {
                 $match: {
@@ -31,21 +29,13 @@ exports.getEarnings = async (req, res) => {
             }
         ]);
 
-        // Get total earnings and total orders across all stations
         const totalEarnings = stats.reduce((acc, curr) => acc + curr.totalEarnings, 0);
         const totalOrders = stats.reduce((acc, curr) => acc + curr.totalOrders, 0);
 
-        // Fetch station names to populate the breakdown
-        // We'll map the stationIds from stats to station names
-        // But some stations might have 0 orders, so we should fetch all seller stations first maybe?
-        // For now, let's just populate the ones with orders or maybe a better approach is:
-
-        // 1. Fetch all stations for this seller
         const stations = await Station.find({ sellerId });
 
-        // 2. Map stats to stations
-        const stationBreakdown = stations.map(station => {
-            const stationStat = stats.find(s => s._id && s._id.toString() === station._id.toString());
+        const stationBreakdown = stations.map((station) => {
+            const stationStat = stats.find((s) => s._id && s._id.toString() === station._id.toString());
             return {
                 stationId: station._id,
                 stationName: station.stationName,
@@ -59,10 +49,9 @@ exports.getEarnings = async (req, res) => {
             totalOrders,
             stationBreakdown
         });
-
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -72,24 +61,28 @@ exports.getEarnings = async (req, res) => {
 exports.registerDeliveryMan = async (req, res) => {
     try {
         const { name, email, password, phone } = req.body;
-        const User = require('../models/User');
 
-        if (req.user.role !== 'seller') {
-            return res.status(403).json({ message: 'Not authorized' });
-        }
-
-        if (!name || !email || !password) {
+        if (!name || !name.trim() || !email || !password) {
             return res.status(400).json({ message: 'Name, email, and password are required' });
         }
 
-        let user = await User.findOne({ email });
-        if (user) {
+        const normalizedEmail = email.trim().toLowerCase();
+        if (!EMAIL_REGEX.test(normalizedEmail)) {
+            return res.status(400).json({ message: 'Please provide a valid email address' });
+        }
+
+        if (password.length < 6) {
+            return res.status(400).json({ message: 'Password must be at least 6 characters long' });
+        }
+
+        const existingUser = await User.findOne({ email: normalizedEmail });
+        if (existingUser) {
             return res.status(400).json({ message: 'User already exists' });
         }
 
-        user = new User({
+        const user = new User({
             name: name.trim(),
-            email: email.trim().toLowerCase(),
+            email: normalizedEmail,
             password,
             phone: phone ? phone.trim() : '',
             role: 'delivery_man',
@@ -102,11 +95,12 @@ exports.registerDeliveryMan = async (req, res) => {
             _id: user._id,
             name: user.name,
             email: user.email,
+            phone: user.phone,
             role: user.role
         });
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -115,17 +109,52 @@ exports.registerDeliveryMan = async (req, res) => {
 // @access  Private (Seller only)
 exports.getDeliveryMen = async (req, res) => {
     try {
-        const User = require('../models/User');
-        if (req.user.role !== 'seller') {
-            return res.status(403).json({ message: 'Not authorized' });
-        }
-
         const deliveryMen = await User.find({ sellerId: req.user.id, role: 'delivery_man' })
-            .select('-password');
+            .select('-password')
+            .sort({ createdAt: -1 });
 
         res.json(deliveryMen);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
+    }
+};
+
+// @desc    Remove a delivery man owned by this seller
+// @route   DELETE /api/seller/delivery-men/:id
+// @access  Private (Seller only)
+exports.removeDeliveryMan = async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid delivery man ID' });
+        }
+
+        const deliveryMan = await User.findOne({
+            _id: req.params.id,
+            role: 'delivery_man',
+            sellerId: req.user.id
+        });
+
+        if (!deliveryMan) {
+            return res.status(404).json({ message: 'Delivery man not found' });
+        }
+
+        const activeTasks = await Order.countDocuments({
+            deliveryManId: deliveryMan._id,
+            deliveryStatus: { $in: ['assigned', 'out_for_delivery'] },
+            status: { $nin: ['completed', 'rejected', 'cancelled'] }
+        });
+
+        if (activeTasks > 0) {
+            return res.status(400).json({
+                message: `Cannot remove delivery partner with ${activeTasks} active delivery task(s)`
+            });
+        }
+
+        await User.findByIdAndDelete(deliveryMan._id);
+        res.json({ message: 'Delivery man access removed' });
+    } catch (err) {
+        console.error(err.message);
+        res.status(500).json({ message: 'Server Error' });
     }
 };

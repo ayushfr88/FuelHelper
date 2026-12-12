@@ -1,53 +1,68 @@
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
-const { OAuth2Client } = require('google-auth-library');
 const crypto = require('crypto');
+const { getJwtSecret } = require('../config/auth');
 
-const client = new OAuth2Client(process.env.GOOGLE_CLIENT_ID || 'dummy-client-id');
+const ALLOWED_SIGNUP_ROLES = ['customer', 'seller'];
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-// Generate JWT
 const generateToken = (id) => {
-    return jwt.sign({ user: { id } }, process.env.JWT_SECRET || 'secret', {
+    return jwt.sign({ user: { id } }, getJwtSecret(), {
         expiresIn: '30d'
     });
 };
+
+const formatUserResponse = (user) => ({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role,
+    phone: user.phone || '',
+    profilePicture: user.profilePicture || ''
+});
 
 // @desc    Register a new user
 // @route   POST /api/auth/signup
 // @access  Public
 exports.registerUser = async (req, res) => {
     try {
-        const { name, email, password, role } = req.body;
+        const { name, email, password, role = 'customer' } = req.body;
 
-        if (!name || !email || !password) {
+        if (!name || !name.trim() || !email || !password) {
             return res.status(400).json({ message: 'Please enter all fields' });
         }
 
-        let user = await User.findOne({ email });
+        const normalizedEmail = email.trim().toLowerCase();
+        if (!EMAIL_REGEX.test(normalizedEmail)) {
+            return res.status(400).json({ message: 'Please provide a valid email address' });
+        }
 
+        if (password.length < 6) {
+            return res.status(400).json({ message: 'Password must be at least 6 characters long' });
+        }
+
+        if (!ALLOWED_SIGNUP_ROLES.includes(role)) {
+            return res.status(400).json({ message: 'Invalid role selected for signup' });
+        }
+
+        let user = await User.findOne({ email: normalizedEmail });
         if (user) {
             return res.status(400).json({ message: 'User already exists' });
         }
 
         user = new User({
-            name,
-            email,
+            name: name.trim(),
+            email: normalizedEmail,
             password,
             role
         });
 
         await user.save();
-
         const token = generateToken(user.id);
 
-        res.json({
+        res.status(201).json({
             token,
-            user: {
-                id: user.id,
-                name: user.name,
-                email: user.email,
-                role: user.role
-            }
+            user: formatUserResponse(user)
         });
     } catch (err) {
         console.error(err.message);
@@ -66,15 +81,10 @@ exports.loginUser = async (req, res) => {
             return res.status(400).json({ message: 'Please enter all fields' });
         }
 
-        const user = await User.findOne({ email });
+        const normalizedEmail = email.trim().toLowerCase();
+        const user = await User.findOne({ email: normalizedEmail });
 
-        if (!user) {
-            return res.status(400).json({ message: 'Invalid credentials' });
-        }
-
-        const isMatch = await user.matchPassword(password);
-
-        if (!isMatch) {
+        if (!user || !(await user.matchPassword(password))) {
             return res.status(400).json({ message: 'Invalid credentials' });
         }
 
@@ -82,12 +92,7 @@ exports.loginUser = async (req, res) => {
 
         res.json({
             token,
-            user: {
-                id: user.id,
-                name: user.name,
-                email: user.email,
-                role: user.role
-            }
+            user: formatUserResponse(user)
         });
     } catch (err) {
         console.error(err.message);
@@ -100,30 +105,35 @@ exports.loginUser = async (req, res) => {
 // @access  Public
 exports.googleLogin = async (req, res) => {
     try {
-        const { credential } = req.body; // Actually an access token sent from the frontend
-        
-        // Fetch user info from Google using the access token
+        const { credential } = req.body;
+        if (!credential) {
+            return res.status(400).json({ message: 'Google credential is required' });
+        }
+
         const googleRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
             headers: { Authorization: `Bearer ${credential}` }
         });
-        
+
         if (!googleRes.ok) {
             return res.status(400).json({ message: 'Invalid Google token' });
         }
-        
+
         const payload = await googleRes.json();
-        
-        let user = await User.findOne({ email: payload.email });
-        
+        if (!payload.email) {
+            return res.status(400).json({ message: 'Google account email not available' });
+        }
+
+        const normalizedEmail = payload.email.trim().toLowerCase();
+        let user = await User.findOne({ email: normalizedEmail });
+
         if (!user) {
-            // Auto register the user
             const randomPassword = crypto.randomBytes(20).toString('hex');
             user = new User({
-                name: payload.name,
-                email: payload.email,
+                name: payload.name || normalizedEmail.split('@')[0],
+                email: normalizedEmail,
                 password: randomPassword,
                 role: 'customer',
-                profilePicture: payload.picture
+                profilePicture: payload.picture || ''
             });
             await user.save();
         }
@@ -132,19 +142,14 @@ exports.googleLogin = async (req, res) => {
 
         res.json({
             token,
-            user: {
-                id: user.id,
-                name: user.name,
-                email: user.email,
-                role: user.role,
-                profilePicture: user.profilePicture
-            }
+            user: formatUserResponse(user)
         });
     } catch (err) {
         console.error('Google Auth Error:', err);
         res.status(500).json({ message: 'Google Authentication failed' });
     }
 };
+
 // @desc    Update user password
 // @route   PUT /api/auth/update-password
 // @access  Private
@@ -156,13 +161,15 @@ exports.updatePassword = async (req, res) => {
             return res.status(400).json({ message: 'Please provide current and new password' });
         }
 
-        const user = await User.findById(req.user.id);
+        if (newPassword.length < 6) {
+            return res.status(400).json({ message: 'New password must be at least 6 characters long' });
+        }
 
+        const user = await User.findById(req.user.id);
         if (!user) {
             return res.status(404).json({ message: 'User not found' });
         }
 
-        // Check if current password matches
         const isMatch = await user.matchPassword(currentPassword);
         if (!isMatch) {
             return res.status(400).json({ message: 'Incorrect current password' });
@@ -190,20 +197,18 @@ exports.updateProfile = async (req, res) => {
             return res.status(404).json({ message: 'User not found' });
         }
 
-        if (name) user.name = name;
-        if (phone !== undefined) user.phone = phone;
+        if (name !== undefined) {
+            if (!name.trim()) {
+                return res.status(400).json({ message: 'Name cannot be empty' });
+            }
+            user.name = name.trim();
+        }
+        if (phone !== undefined) user.phone = String(phone).trim();
         if (profilePicture !== undefined) user.profilePicture = profilePicture;
 
         await user.save();
 
-        res.json({
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            phone: user.phone,
-            profilePicture: user.profilePicture
-        });
+        res.json(formatUserResponse(user));
     } catch (err) {
         console.error(err.message);
         res.status(500).json({ message: err.message || 'Server Error' });

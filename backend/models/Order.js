@@ -17,7 +17,8 @@ const OrderSchema = new mongoose.Schema({
         required: true
     },
     fuelType: {
-        type: String, // 'diesel' or 'petrol'
+        type: String,
+        enum: ['diesel', 'petrol', 'ev'],
         required: true
     },
     quantity: {
@@ -52,6 +53,10 @@ const OrderSchema = new mongoose.Schema({
         type: String,
         enum: ['unpaid', 'paid'],
         default: 'unpaid'
+    },
+    deliveryAddress: {
+        type: String,
+        default: ''
     },
     createdAt: {
         type: Date,

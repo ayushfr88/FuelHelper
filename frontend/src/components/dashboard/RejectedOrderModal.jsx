@@ -14,7 +14,7 @@ const RejectedOrderModal = ({ isOpen, onClose, order }) => {
                     </div>
                     <h3 className="text-xl font-bold text-neutral-900 mb-2">Order Rejected</h3>
                     <p className="text-neutral-500 mb-6">
-                        Sorty, your order with <span className="font-semibold text-neutral-900">{order.stationId?.stationName}</span> has been rejected by the seller.
+                        Sorry, your order with <span className="font-semibold text-neutral-900">{order.stationId?.stationName}</span> has been rejected by the seller.
                     </p>
 
                     <Button

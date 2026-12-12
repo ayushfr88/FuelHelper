@@ -1,11 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { MapPin, Bell, Search, Filter, Fuel, Clock, Navigation, Zap } from 'lucide-react';
 import DashboardNavbar from '../components/dashboard/DashboardNavbar';
 import WeeklySummary from '../components/dashboard/WeeklySummary';
 import DashboardHero from '../components/dashboard/DashboardHero';
 import OrderModal from '../components/dashboard/OrderModal';
 import RejectedOrderModal from '../components/dashboard/RejectedOrderModal';
 import LocationMap from '../components/dashboard/LocationMap';
+import { Fuel, Zap } from 'lucide-react';
 import { API_BASE_URL } from '../config/api';
 
 const DashboardPage = () => {
@@ -16,7 +16,7 @@ const DashboardPage = () => {
     const [loadingStations, setLoadingStations] = useState(false);
     const [selectedStation, setSelectedStation] = useState(null);
     const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
-    const [searchRadius, setSearchRadius] = useState(5); // Default 5km
+    const [searchRadius, setSearchRadius] = useState(5);
     const [lastOrder, setLastOrder] = useState(null);
     const [orderInitialValues, setOrderInitialValues] = useState(null);
 
@@ -27,14 +27,13 @@ const DashboardPage = () => {
     useEffect(() => {
         fetchLastOrder();
 
-        // Poll for order updates every 5 seconds
         const intervalId = setInterval(() => {
             fetchLastOrder(true);
         }, 5000);
 
         if (!navigator.geolocation) {
             setAddress('Geolocation not supported');
-            return;
+            return () => clearInterval(intervalId);
         }
 
         navigator.geolocation.getCurrentPosition(async (position) => {
@@ -42,37 +41,28 @@ const DashboardPage = () => {
             const { latitude, longitude } = position.coords;
             setCoordinates({ latitude, longitude });
 
-            // Reverse Geocoding
             try {
-                console.log(`Fetching address for lat: ${latitude}, lng: ${longitude}`);
-                // Use our backend proxy to avoid CORS issues
                 const response = await fetch(`${API_BASE_URL}/api/utility/geocode?lat=${latitude}&lng=${longitude}`);
-
                 if (!response.ok) {
                     throw new Error(`Server returned ${response.status}`);
                 }
-
                 const data = await response.json();
-                console.log('Geocoding response:', data);
 
                 if (data.display_name) {
                     setAddress(data.display_name);
                 } else if (data.error) {
                     setAddress('Location not found');
-                    console.error('Geocoding API error:', data.error);
                 } else {
                     setAddress('Address not found');
                 }
             } catch (error) {
-                console.error("Error fetching address:", error);
+                console.error('Error fetching address:', error);
                 setAddress('Address unavailable');
             }
 
-            // Fetch Nearby Stations
             fetchNearbyStations(latitude, longitude);
-
         }, (error) => {
-            console.error("Error getting location:", error);
+            console.error('Error getting location:', error);
             if (error.code === error.PERMISSION_DENIED) {
                 setPermissionStatus('denied');
                 setAddress('Location access required');
@@ -99,10 +89,13 @@ const DashboardPage = () => {
                     const newOrderData = data[0];
 
                     if (isPolling) {
-                        setLastOrder(prevOrder => {
-                            // Check if status changed to rejected
-                            if (prevOrder && prevOrder._id === newOrderData._id &&
-                                prevOrder.status !== 'rejected' && newOrderData.status === 'rejected') {
+                        setLastOrder((prevOrder) => {
+                            if (
+                                prevOrder &&
+                                prevOrder._id === newOrderData._id &&
+                                prevOrder.status !== 'rejected' &&
+                                newOrderData.status === 'rejected'
+                            ) {
                                 setRejectedOrder(newOrderData);
                                 setIsRejectedModalOpen(true);
                             }
@@ -114,11 +107,9 @@ const DashboardPage = () => {
                 }
             }
         } catch (error) {
-            console.error("Error fetching last order:", error);
+            console.error('Error fetching last order:', error);
         }
     };
-
-
 
     const fetchNearbyStations = async (lat, lng, dist = 5) => {
         setLoadingStations(true);
@@ -132,7 +123,7 @@ const DashboardPage = () => {
                 setNearbyStations(data);
             }
         } catch (error) {
-            console.error("Error fetching nearby stations:", error);
+            console.error('Error fetching nearby stations:', error);
         } finally {
             setLoadingStations(false);
         }
@@ -157,7 +148,6 @@ const DashboardPage = () => {
                 <LocationMap coordinates={coordinates} address={address !== 'Detecting location...' ? address : 'Fetching address...'} />
                 <WeeklySummary orders={allOrders} />
 
-                {/* Nearby Stations Section */}
                 <div id="nearby-stations">
                     <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                         <h2 className="text-2xl font-bold text-neutral-900">Nearby Fuel Stations</h2>
@@ -170,7 +160,7 @@ const DashboardPage = () => {
                                     min="1"
                                     max="50"
                                     value={searchRadius}
-                                    onChange={(e) => setSearchRadius(parseInt(e.target.value))}
+                                    onChange={(e) => setSearchRadius(parseInt(e.target.value, 10))}
                                     className="w-32 accent-neutral-900 cursor-pointer"
                                 />
                                 <span className="text-sm font-bold text-neutral-900 w-12">{searchRadius} km</span>
@@ -192,7 +182,7 @@ const DashboardPage = () => {
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            {nearbyStations.map(station => (
+                            {nearbyStations.map((station) => (
                                 <div key={station._id} className="bg-white rounded-xl border border-neutral-200 shadow-sm hover:shadow-md transition-shadow p-5">
                                     <div className="flex justify-between items-start mb-3">
                                         <div className={`p-2 rounded-lg ${station.type === 'ev' ? 'bg-purple-100 text-purple-600' : 'bg-green-100 text-green-600'}`}>
@@ -246,6 +236,8 @@ const DashboardPage = () => {
                 }}
                 station={selectedStation}
                 initialValues={orderInitialValues}
+                defaultAddress={address}
+                onOrderSuccess={() => fetchLastOrder()}
             />
 
             <RejectedOrderModal

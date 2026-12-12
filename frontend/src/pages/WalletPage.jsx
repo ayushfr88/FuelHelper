@@ -80,8 +80,22 @@ const WalletPage = () => {
                 return setMessage({ text: data.message || 'Failed to create order', type: 'error' });
             }
 
+            let prefillUser = { name: 'FuelHelper User', email: 'user@fuelhelper.com' };
+            try {
+                const stored = localStorage.getItem('user');
+                if (stored) {
+                    const parsed = JSON.parse(stored);
+                    prefillUser = {
+                        name: parsed.name || prefillUser.name,
+                        email: parsed.email || prefillUser.email
+                    };
+                }
+            } catch {
+                // fallback to defaults
+            }
+
             const options = {
-                key: 'rzp_test_SZQKnawb3sNc4B', // Standard test key
+                key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_SZQKnawb3sNc4B',
                 amount: data.amount,
                 currency: data.currency,
                 name: 'FuelHelper Wallet Add',
@@ -117,10 +131,7 @@ const WalletPage = () => {
                         setIsAdding(false);
                     }
                 },
-                prefill: {
-                    name: 'FuelHelper User',
-                    email: 'user@fuelhelper.com',
-                },
+                prefill: prefillUser,
                 theme: {
                     color: '#22c55e'
                 }

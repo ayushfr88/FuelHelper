@@ -1,5 +1,12 @@
 const Station = require('../models/Station');
+const Order = require('../models/Order');
 const mongoose = require('mongoose');
+
+function parsePositivePrice(value) {
+    if (value === undefined || value === null || value === '') return null;
+    const num = parseFloat(value);
+    return Number.isFinite(num) && num > 0 ? num : NaN;
+}
 
 // @desc    Add a new station
 // @route   POST /api/stations
@@ -8,18 +15,28 @@ exports.addStation = async (req, res) => {
     try {
         const { stationName, address, location, dieselPrice, petrolPrice, type, evPricePerKwh } = req.body;
 
-        // Ensure user is a seller
-        if (req.user.role !== 'seller') {
-            return res.status(403).json({ message: 'Not authorized to add stations' });
-        }
-
-        if (!stationName || !address || !location || !location.coordinates || location.coordinates.length !== 2) {
+        if (!stationName || !stationName.trim() || !address || !address.trim() || !location || !Array.isArray(location.coordinates) || location.coordinates.length !== 2) {
             return res.status(400).json({ message: 'Station name, address, and valid coordinates are required' });
         }
 
         const [lng, lat] = location.coordinates.map(Number);
-        if (isNaN(lng) || isNaN(lat) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        if (!Number.isFinite(lng) || !Number.isFinite(lat) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
             return res.status(400).json({ message: 'Invalid geographic coordinates provided' });
+        }
+
+        const stationType = type === 'ev' ? 'ev' : 'fuel';
+        const parsedDiesel = parsePositivePrice(dieselPrice);
+        const parsedPetrol = parsePositivePrice(petrolPrice);
+        const parsedEv = parsePositivePrice(evPricePerKwh);
+
+        if (stationType === 'ev') {
+            if (!parsedEv || Number.isNaN(parsedEv)) {
+                return res.status(400).json({ message: 'A valid positive EV price per kWh is required' });
+            }
+        } else {
+            if (!parsedDiesel || Number.isNaN(parsedDiesel) || !parsedPetrol || Number.isNaN(parsedPetrol)) {
+                return res.status(400).json({ message: 'Valid positive diesel and petrol prices are required' });
+            }
         }
 
         const newStation = new Station({
@@ -30,23 +47,23 @@ exports.addStation = async (req, res) => {
                 type: 'Point',
                 coordinates: [lng, lat]
             },
-            dieselPrice: dieselPrice !== undefined ? parseFloat(dieselPrice) : undefined,
-            petrolPrice: petrolPrice !== undefined ? parseFloat(petrolPrice) : undefined,
-            type: type === 'ev' ? 'ev' : 'fuel',
-            evPricePerKwh: evPricePerKwh !== undefined ? parseFloat(evPricePerKwh) : undefined
+            type: stationType,
+            dieselPrice: stationType === 'fuel' ? parsedDiesel : undefined,
+            petrolPrice: stationType === 'fuel' ? parsedPetrol : undefined,
+            evPricePerKwh: stationType === 'ev' ? parsedEv : undefined
         });
 
         const station = await newStation.save();
         res.status(201).json(station);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
     }
 };
 
 // @desc    Get nearby stations
 // @route   GET /api/stations/nearby
-// @access  Private (idk, maybe public too?)
+// @access  Private
 exports.getNearbyStations = async (req, res) => {
     try {
         const { lat, lng, dist } = req.query;
@@ -59,16 +76,15 @@ exports.getNearbyStations = async (req, res) => {
         const longitude = parseFloat(lng);
         const distanceKm = dist ? parseFloat(dist) : 5;
 
-        if (isNaN(latitude) || isNaN(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+        if (!Number.isFinite(latitude) || !Number.isFinite(longitude) || latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
             return res.status(400).json({ message: 'Invalid latitude or longitude coordinates' });
         }
 
-        if (isNaN(distanceKm) || distanceKm <= 0) {
-            return res.status(400).json({ message: 'Distance must be a positive number' });
+        if (!Number.isFinite(distanceKm) || distanceKm <= 0 || distanceKm > 200) {
+            return res.status(400).json({ message: 'Distance must be between 0 and 200 km' });
         }
 
         const maxDistanceInMeters = distanceKm * 1000;
-        console.log(`Searching for stations near [${longitude}, ${latitude}] within ${maxDistanceInMeters}m`);
 
         const stations = await Station.aggregate([
             {
@@ -80,7 +96,7 @@ exports.getNearbyStations = async (req, res) => {
                     distanceField: 'distance',
                     maxDistance: maxDistanceInMeters,
                     spherical: true,
-                    distanceMultiplier: 0.001 // Convert meters to km
+                    distanceMultiplier: 0.001
                 }
             },
             {
@@ -93,12 +109,10 @@ exports.getNearbyStations = async (req, res) => {
             }
         ]);
 
-        console.log(`Found ${stations.length} stations.`);
-
         res.json(stations);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -107,10 +121,6 @@ exports.getNearbyStations = async (req, res) => {
 // @access  Private (Seller only)
 exports.getSellerStations = async (req, res) => {
     try {
-        if (req.user.role !== 'seller') {
-            return res.status(403).json({ message: 'Not authorized' });
-        }
-
         const stations = await Station.aggregate([
             { $match: { sellerId: new mongoose.Types.ObjectId(req.user.id) } },
             {
@@ -136,7 +146,7 @@ exports.getSellerStations = async (req, res) => {
             },
             {
                 $project: {
-                    orders: 0 // Remove the full orders array to keep response light
+                    orders: 0
                 }
             },
             { $sort: { createdAt: -1 } }
@@ -145,7 +155,7 @@ exports.getSellerStations = async (req, res) => {
         res.json(stations);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -154,27 +164,45 @@ exports.getSellerStations = async (req, res) => {
 // @access  Private (Seller only)
 exports.updateStation = async (req, res) => {
     try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid station ID' });
+        }
+
         const { stationName, address, dieselPrice, petrolPrice, type, evPricePerKwh, status } = req.body;
 
         let station = await Station.findById(req.params.id);
-
         if (!station) {
             return res.status(404).json({ message: 'Station not found' });
         }
 
-        // Make sure user owns station
         if (!station.sellerId || station.sellerId.toString() !== req.user.id) {
-            return res.status(401).json({ message: 'Not authorized' });
+            return res.status(403).json({ message: 'Not authorized' });
         }
 
         const updateFields = {};
         if (stationName !== undefined && stationName.trim() !== '') updateFields.stationName = stationName.trim();
         if (address !== undefined && address.trim() !== '') updateFields.address = address.trim();
-        if (dieselPrice !== undefined) updateFields.dieselPrice = parseFloat(dieselPrice);
-        if (petrolPrice !== undefined) updateFields.petrolPrice = parseFloat(petrolPrice);
         if (status !== undefined && ['active', 'inactive'].includes(status)) updateFields.status = status;
         if (type !== undefined && ['fuel', 'ev'].includes(type)) updateFields.type = type;
-        if (evPricePerKwh !== undefined) updateFields.evPricePerKwh = parseFloat(evPricePerKwh);
+
+        const targetType = updateFields.type || station.type;
+        if (targetType === 'fuel') {
+            if (dieselPrice !== undefined && dieselPrice !== '') {
+                const parsed = parsePositivePrice(dieselPrice);
+                if (Number.isNaN(parsed)) return res.status(400).json({ message: 'Diesel price must be positive' });
+                updateFields.dieselPrice = parsed;
+            }
+            if (petrolPrice !== undefined && petrolPrice !== '') {
+                const parsed = parsePositivePrice(petrolPrice);
+                if (Number.isNaN(parsed)) return res.status(400).json({ message: 'Petrol price must be positive' });
+                updateFields.petrolPrice = parsed;
+            }
+        } else if (evPricePerKwh !== undefined && evPricePerKwh !== '') {
+            const parsed = parsePositivePrice(evPricePerKwh);
+            if (Number.isNaN(parsed)) return res.status(400).json({ message: 'EV price per kWh must be positive' });
+            updateFields.evPricePerKwh = parsed;
+        }
+
         updateFields.updatedAt = Date.now();
 
         station = await Station.findByIdAndUpdate(
@@ -186,7 +214,7 @@ exports.updateStation = async (req, res) => {
         res.json(station);
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
     }
 };
 
@@ -195,35 +223,34 @@ exports.updateStation = async (req, res) => {
 // @access  Private (Seller only)
 exports.deleteStation = async (req, res) => {
     try {
-        const station = await Station.findById(req.params.id);
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+            return res.status(400).json({ message: 'Invalid station ID' });
+        }
 
+        const station = await Station.findById(req.params.id);
         if (!station) {
             return res.status(404).json({ message: 'Station not found' });
         }
 
-        // Make sure user owns station
         if (!station.sellerId || station.sellerId.toString() !== req.user.id) {
-            return res.status(401).json({ message: 'Not authorized' });
+            return res.status(403).json({ message: 'Not authorized' });
         }
 
-        // Check if there are active orders before deleting
-        const Order = require('../models/Order');
         const activeOrdersCount = await Order.countDocuments({
             stationId: req.params.id,
             status: { $in: ['pending', 'accepted'] }
         });
 
         if (activeOrdersCount > 0) {
-            return res.status(400).json({ 
-                message: `Cannot delete station with ${activeOrdersCount} active/pending orders. Please fulfill or cancel them first.` 
+            return res.status(400).json({
+                message: `Cannot delete station with ${activeOrdersCount} active/pending orders. Please fulfill or cancel them first.`
             });
         }
 
         await Station.findByIdAndDelete(req.params.id);
-
         res.json({ message: 'Station removed' });
     } catch (err) {
         console.error(err.message);
-        res.status(500).send('Server Error');
+        res.status(500).json({ message: 'Server Error' });
     }
 };
