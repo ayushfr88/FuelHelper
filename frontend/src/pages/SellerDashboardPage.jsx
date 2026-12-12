@@ -3,11 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { LogOut, Briefcase, Plus, MapPin, Fuel, TrendingUp, ShoppingBag, BarChart3, Edit2, Trash2, X, User, Zap, Shield, UserPlus, IndianRupee } from 'lucide-react';
 import Button from '../components/ui/Button';
 import Logo from '../components/ui/Logo';
-import { API_BASE_URL } from '../config/api';
+import { apiFetch } from '../config/api';
+import { useAuth } from '../context/AuthContext';
 
 const SellerDashboardPage = () => {
     const navigate = useNavigate();
-    const [user, setUser] = useState(null);
+    const { user, logout } = useAuth();
     const [stations, setStations] = useState([]);
     const [earningsData, setEarningsData] = useState({
         totalEarnings: 0,
@@ -25,20 +26,14 @@ const SellerDashboardPage = () => {
     });
 
     useEffect(() => {
-        const storedUser = localStorage.getItem('user');
-        const token = localStorage.getItem('token');
+        fetchDashboardData();
+    }, []);
 
-        if (storedUser && token) {
-            setUser(JSON.parse(storedUser));
-            fetchDashboardData(token);
-        }
-    }, [navigate]);
-
-    const fetchDashboardData = async (token) => {
+    const fetchDashboardData = async () => {
         try {
             const [stationsRes, earningsRes] = await Promise.all([
-                fetch(`${API_BASE_URL}/api/stations/seller`, { headers: { 'x-auth-token': token } }),
-                fetch(`${API_BASE_URL}/api/seller/earnings`, { headers: { 'x-auth-token': token } })
+                apiFetch('/api/stations/seller'),
+                apiFetch('/api/seller/earnings')
             ]);
 
             if (stationsRes.ok) {
@@ -58,8 +53,7 @@ const SellerDashboardPage = () => {
     };
 
     const handleLogout = () => {
-        localStorage.removeItem('user');
-        localStorage.removeItem('token');
+        logout();
         navigate('/');
     };
 
@@ -70,19 +64,16 @@ const SellerDashboardPage = () => {
         }
 
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/stations/${stationId}`, {
-                method: 'DELETE',
-                headers: { 'x-auth-token': token }
+            const response = await apiFetch(`/api/stations/${stationId}`, {
+                method: 'DELETE'
             });
 
             if (response.ok) {
-                // Remove from local state
                 setStations(stations.filter(s => s._id !== stationId));
-                // Reload dashboard data to update stats
-                fetchDashboardData(token);
+                fetchDashboardData();
             } else {
-                alert("Failed to delete station");
+                const err = await response.json().catch(() => ({}));
+                alert(err.message || "Failed to delete station");
             }
         } catch (error) {
             console.error("Error deleting station:", error);
@@ -106,14 +97,12 @@ const SellerDashboardPage = () => {
     // Toggle Station Status
     const handleToggleStatus = async (station) => {
         try {
-            const token = localStorage.getItem('token');
             const newStatus = station.status === 'inactive' ? 'active' : 'inactive';
 
-            const response = await fetch(`${API_BASE_URL}/api/stations/${station._id}`, {
+            const response = await apiFetch(`/api/stations/${station._id}`, {
                 method: 'PATCH',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ status: newStatus })
             });
@@ -133,12 +122,10 @@ const SellerDashboardPage = () => {
     const handleUpdateStation = async (e) => {
         e.preventDefault();
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/stations/${editingStation._id}`, {
+            const response = await apiFetch(`/api/stations/${editingStation._id}`, {
                 method: 'PATCH',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify(editForm)
             });

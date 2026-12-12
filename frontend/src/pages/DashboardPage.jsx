@@ -6,7 +6,7 @@ import OrderModal from '../components/dashboard/OrderModal';
 import RejectedOrderModal from '../components/dashboard/RejectedOrderModal';
 import LocationMap from '../components/dashboard/LocationMap';
 import { Fuel, Zap } from 'lucide-react';
-import { API_BASE_URL } from '../config/api';
+import { API_BASE_URL, apiFetch } from '../config/api';
 
 const DashboardPage = () => {
     const [address, setAddress] = useState('Detecting location...');
@@ -76,12 +76,7 @@ const DashboardPage = () => {
 
     const fetchLastOrder = async (isPolling = false) => {
         try {
-            const token = localStorage.getItem('token');
-            if (!token) return;
-
-            const response = await fetch(`${API_BASE_URL}/api/orders`, {
-                headers: { 'x-auth-token': token }
-            });
+            const response = await apiFetch('/api/orders');
             if (response.ok) {
                 const data = await response.json();
                 setAllOrders(data);
@@ -114,10 +109,7 @@ const DashboardPage = () => {
     const fetchNearbyStations = async (lat, lng, dist = 5) => {
         setLoadingStations(true);
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/stations/nearby?lat=${lat}&lng=${lng}&dist=${dist}`, {
-                headers: { 'x-auth-token': token }
-            });
+            const response = await apiFetch(`/api/stations/nearby?lat=${lat}&lng=${lng}&dist=${dist}`);
             if (response.ok) {
                 const data = await response.json();
                 setNearbyStations(data);

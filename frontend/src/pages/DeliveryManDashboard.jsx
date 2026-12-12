@@ -3,34 +3,28 @@ import { useNavigate } from 'react-router-dom';
 import { ShoppingBag, MapPin, Phone, CheckCircle, Clock, LogOut, Package, User } from 'lucide-react';
 import Button from '../components/ui/Button';
 import Logo from '../components/ui/Logo';
-import { API_BASE_URL } from '../config/api';
+import { apiFetch } from '../config/api';
+import { useAuth } from '../context/AuthContext';
 
 const DeliveryManDashboard = () => {
     const navigate = useNavigate();
+    const { user, logout } = useAuth();
     const [tasks, setTasks] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [user, setUser] = useState(null);
 
     useEffect(() => {
-        const storedUser = localStorage.getItem('user');
-        if (storedUser) {
-            setUser(JSON.parse(storedUser));
-        }
         fetchTasks();
     }, []);
 
     const fetchTasks = async () => {
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/orders/delivery-tasks`, {
-                headers: { 'x-auth-token': token }
-            });
+            const response = await apiFetch('/api/orders/delivery-tasks');
             if (response.ok) {
                 const data = await response.json();
                 setTasks(data);
             }
         } catch (error) {
-            console.error("Error fetching tasks:", error);
+            console.error('Error fetching tasks:', error);
         } finally {
             setLoading(false);
         }
@@ -38,12 +32,10 @@ const DeliveryManDashboard = () => {
 
     const updateStatus = async (orderId, newStatus) => {
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/delivery-status`, {
+            const response = await apiFetch(`/api/orders/${orderId}/delivery-status`, {
                 method: 'PATCH',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ deliveryStatus: newStatus })
             });
@@ -52,17 +44,16 @@ const DeliveryManDashboard = () => {
                 fetchTasks();
             } else {
                 const errData = await response.json();
-                alert(errData.message || "Failed to update status");
+                alert(errData.message || 'Failed to update status');
             }
         } catch (error) {
-            console.error("Error updating status:", error);
-            alert("Error updating status. Please check your connection.");
+            console.error('Error updating status:', error);
+            alert('Error updating status. Please check your connection.');
         }
     };
 
     const handleLogout = () => {
-        localStorage.removeItem('user');
-        localStorage.removeItem('token');
+        logout();
         navigate('/');
     };
 

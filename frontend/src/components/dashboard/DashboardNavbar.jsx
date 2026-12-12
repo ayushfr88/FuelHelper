@@ -1,18 +1,20 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { MapPin, User, Bell, Package, ChevronDown, LogOut, Wallet } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Logo from '../ui/Logo';
-import { API_BASE_URL } from '../../config/api';
+import { apiFetch } from '../../config/api';
+import { useAuth } from '../../context/AuthContext';
 
 const DashboardNavbar = ({ address, onEnableLocation, permissionStatus }) => {
+    const navigate = useNavigate();
+    const { logout } = useAuth();
     const [isProfileOpen, setIsProfileOpen] = useState(false);
     const [notifications, setNotifications] = useState([]);
     const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
     const dropdownRef = useRef(null);
     const notifRef = useRef(null);
 
-    // Close dropdown when clicking outside
     useEffect(() => {
         const handleClickOutside = (event) => {
             if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
@@ -26,21 +28,16 @@ const DashboardNavbar = ({ address, onEnableLocation, permissionStatus }) => {
         };
     }, []);
 
-    // Fetch and poll notifications
     useEffect(() => {
         const fetchNotifications = async () => {
-            const token = localStorage.getItem('token');
-            if (!token) return;
             try {
-                const res = await fetch(`${API_BASE_URL}/api/notifications`, {
-                    headers: { 'x-auth-token': token }
-                });
+                const res = await apiFetch('/api/notifications');
                 if (res.ok) {
                     const data = await res.json();
                     setNotifications(data);
                 }
             } catch (err) {
-                console.error("Error fetching notifications", err);
+                console.error('Error fetching notifications', err);
             }
         };
 
@@ -49,7 +46,6 @@ const DashboardNavbar = ({ address, onEnableLocation, permissionStatus }) => {
         return () => clearInterval(interval);
     }, []);
 
-    // Close notification dropdown when clicking outside
     useEffect(() => {
         const handleClickOutside = (event) => {
             if (notifRef.current && !notifRef.current.contains(event.target)) {
@@ -63,39 +59,33 @@ const DashboardNavbar = ({ address, onEnableLocation, permissionStatus }) => {
     }, []);
 
     const handleMarkAsRead = async (id) => {
-        const token = localStorage.getItem('token');
-        if (!token) return;
         try {
-            const res = await fetch(`${API_BASE_URL}/api/notifications/${id}/read`, {
-                method: 'PATCH',
-                headers: { 'x-auth-token': token }
+            const res = await apiFetch(`/api/notifications/${id}/read`, {
+                method: 'PATCH'
             });
             if (res.ok) {
-                setNotifications(notifications.map(n => n._id === id ? { ...n, isRead: true } : n));
+                setNotifications((prev) => prev.map((n) => (n._id === id ? { ...n, isRead: true } : n)));
             }
         } catch (err) {
-            console.error("Error marking as read", err);
+            console.error('Error marking as read', err);
         }
     };
 
-    const unreadCount = notifications.filter(n => !n.isRead).length;
+    const unreadCount = notifications.filter((n) => !n.isRead).length;
 
     return (
         <nav className="sticky top-0 z-40 bg-white/80 backdrop-blur-md border-b border-neutral-100">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 <div className="flex justify-between items-center h-16">
-                    {/* Logo */}
-                    {/* Logo */}
                     <Logo />
 
-                    {/* Location Bar */}
                     <div className="hidden md:flex flex-1 max-w-md mx-8">
                         <div className="w-full bg-neutral-100 rounded-full px-4 py-2 flex items-center gap-3 border border-transparent hover:border-neutral-200 transition-all">
                             <MapPin size={18} className={permissionStatus === 'denied' ? 'text-red-500' : 'text-primary'} />
 
                             {permissionStatus === 'granted' ? (
                                 <span className="text-sm font-medium text-neutral-700 truncate">
-                                    {address || "Detecting location..."}
+                                    {address || 'Detecting location...'}
                                 </span>
                             ) : permissionStatus === 'denied' ? (
                                 <button
@@ -110,16 +100,14 @@ const DashboardNavbar = ({ address, onEnableLocation, permissionStatus }) => {
                         </div>
                     </div>
 
-                    {/* Right Actions */}
                     <div className="flex items-center gap-4">
                         <Link to="/" className="text-sm font-medium text-neutral-600 hover:text-primary transition-colors hidden sm:block">
                             Home
                         </Link>
 
-                        {/* Notifications Dropdown */}
                         <div className="relative" ref={notifRef}>
-                            <button 
-                                onClick={() => setIsNotificationsOpen(!isNotificationsOpen)} 
+                            <button
+                                onClick={() => setIsNotificationsOpen(!isNotificationsOpen)}
                                 className="p-2 text-neutral-500 hover:text-primary transition-colors relative"
                             >
                                 <Bell size={20} />
@@ -143,11 +131,11 @@ const DashboardNavbar = ({ address, onEnableLocation, permissionStatus }) => {
                                         {notifications.length === 0 ? (
                                             <div className="px-4 py-4 text-sm text-neutral-500 text-center">No notifications</div>
                                         ) : (
-                                            notifications.map(notif => (
-                                                <div 
-                                                    key={notif._id} 
+                                            notifications.map((notif) => (
+                                                <div
+                                                    key={notif._id}
                                                     onClick={() => {
-                                                        if(!notif.isRead) handleMarkAsRead(notif._id);
+                                                        if (!notif.isRead) handleMarkAsRead(notif._id);
                                                     }}
                                                     className={`px-4 py-3 text-sm cursor-pointer hover:bg-neutral-50 transition-colors border-b border-neutral-50 last:border-0 ${!notif.isRead ? 'bg-green-50/50' : ''}`}
                                                 >
@@ -161,7 +149,6 @@ const DashboardNavbar = ({ address, onEnableLocation, permissionStatus }) => {
                             </AnimatePresence>
                         </div>
 
-                        {/* Profile Dropdown */}
                         <div className="relative" ref={dropdownRef}>
                             <button
                                 onClick={() => setIsProfileOpen(!isProfileOpen)}
@@ -216,9 +203,8 @@ const DashboardNavbar = ({ address, onEnableLocation, permissionStatus }) => {
                                         <div className="border-t border-neutral-100 mt-2 pt-2">
                                             <button
                                                 onClick={() => {
-                                                    localStorage.removeItem('token');
-                                                    localStorage.removeItem('user');
-                                                    window.location.href = '/login';
+                                                    logout();
+                                                    navigate('/login');
                                                 }}
                                                 className="w-full flex items-center gap-3 px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors text-left"
                                             >

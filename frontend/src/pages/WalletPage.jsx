@@ -2,9 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { Wallet, IndianRupee, Plus, AlertCircle, ArrowLeft } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import Button from '../components/ui/Button';
-import { API_BASE_URL } from '../config/api';
+import { apiFetch } from '../config/api';
+import { useAuth } from '../context/AuthContext';
 
 const WalletPage = () => {
+    const { user } = useAuth();
     const [balance, setBalance] = useState(0);
     const [loading, setLoading] = useState(true);
     const [amount, setAmount] = useState('');
@@ -12,13 +14,8 @@ const WalletPage = () => {
     const [message, setMessage] = useState({ text: '', type: '' });
 
     const fetchBalance = async () => {
-        const token = localStorage.getItem('token');
-        if (!token) return;
-
         try {
-            const res = await fetch(`${API_BASE_URL}/api/wallet`, {
-                headers: { 'x-auth-token': token }
-            });
+            const res = await apiFetch('/api/wallet');
             const data = await res.json();
             if (res.ok) {
                 setBalance(data.walletBalance);
@@ -54,7 +51,6 @@ const WalletPage = () => {
         }
 
         setIsAdding(true);
-        const token = localStorage.getItem('token');
 
         try {
             const resScript = await loadRazorpayScript();
@@ -64,11 +60,10 @@ const WalletPage = () => {
                 return;
             }
 
-            const res = await fetch(`${API_BASE_URL}/api/wallet/create-payment-intent`, {
+            const res = await apiFetch('/api/wallet/create-payment-intent', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ amount: parseFloat(amount) })
             });
@@ -80,19 +75,10 @@ const WalletPage = () => {
                 return setMessage({ text: data.message || 'Failed to create order', type: 'error' });
             }
 
-            let prefillUser = { name: 'FuelHelper User', email: 'user@fuelhelper.com' };
-            try {
-                const stored = localStorage.getItem('user');
-                if (stored) {
-                    const parsed = JSON.parse(stored);
-                    prefillUser = {
-                        name: parsed.name || prefillUser.name,
-                        email: parsed.email || prefillUser.email
-                    };
-                }
-            } catch {
-                // fallback to defaults
-            }
+            const prefillUser = {
+                name: user?.name || 'FuelHelper User',
+                email: user?.email || 'user@fuelhelper.com'
+            };
 
             const options = {
                 key: import.meta.env.VITE_RAZORPAY_KEY_ID || 'rzp_test_SZQKnawb3sNc4B',
@@ -103,11 +89,10 @@ const WalletPage = () => {
                 order_id: data.orderId,
                 handler: async function (response) {
                     try {
-                        const verifyRes = await fetch(`${API_BASE_URL}/api/wallet/verify-payment`, {
+                        const verifyRes = await apiFetch('/api/wallet/verify-payment', {
                             method: 'POST',
                             headers: {
-                                'Content-Type': 'application/json',
-                                'x-auth-token': token
+                                'Content-Type': 'application/json'
                             },
                             body: JSON.stringify({
                                 razorpay_order_id: response.razorpay_order_id,

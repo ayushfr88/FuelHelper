@@ -1,23 +1,17 @@
 import React from 'react';
 import { Droplet } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 
-const Logo = ({ className = "", iconSize = 20, textSize = "text-xl", theme = "light" }) => {
+const Logo = ({ className = '', iconSize = 20, textSize = 'text-xl', theme = 'light' }) => {
+    const { user } = useAuth();
     const textColor = theme === 'dark' ? 'text-white' : 'text-neutral-900';
     const highlightColor = theme === 'dark' ? 'text-green-400' : 'text-green-600';
 
     const getDestination = () => {
-        try {
-            const storedUser = localStorage.getItem('user');
-            if (storedUser) {
-                const user = JSON.parse(storedUser);
-                if (user.role === 'seller') return '/seller-dashboard';
-                if (user.role === 'delivery_man') return '/delivery-dashboard';
-                return '/dashboard';
-            }
-        } catch (e) {
-            console.error('Error parsing user data', e);
-        }
+        if (user?.role === 'seller') return '/seller-dashboard';
+        if (user?.role === 'delivery_man') return '/delivery-dashboard';
+        if (user?.role === 'customer') return '/dashboard';
         return '/';
     };
 

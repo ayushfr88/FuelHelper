@@ -101,6 +101,7 @@ exports.getNearbyStations = async (req, res) => {
             },
             {
                 $match: {
+                    isDeleted: { $ne: true },
                     $or: [
                         { status: 'active' },
                         { status: { $exists: false } }
@@ -122,7 +123,12 @@ exports.getNearbyStations = async (req, res) => {
 exports.getSellerStations = async (req, res) => {
     try {
         const stations = await Station.aggregate([
-            { $match: { sellerId: new mongoose.Types.ObjectId(req.user.id) } },
+            {
+                $match: {
+                    sellerId: new mongoose.Types.ObjectId(req.user.id),
+                    isDeleted: { $ne: true }
+                }
+            },
             {
                 $lookup: {
                     from: 'orders',
@@ -162,7 +168,7 @@ exports.getSellerStations = async (req, res) => {
 // @desc    Update a station
 // @route   PATCH /api/stations/:id
 // @access  Private (Seller only)
-exports.updateStation = async (req, res) => {
+exports.updateStation = async (req, res, next) => {
     try {
         if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ message: 'Invalid station ID' });
@@ -171,7 +177,7 @@ exports.updateStation = async (req, res) => {
         const { stationName, address, dieselPrice, petrolPrice, type, evPricePerKwh, status } = req.body;
 
         let station = await Station.findById(req.params.id);
-        if (!station) {
+        if (!station || station.isDeleted) {
             return res.status(404).json({ message: 'Station not found' });
         }
 
@@ -180,27 +186,66 @@ exports.updateStation = async (req, res) => {
         }
 
         const updateFields = {};
-        if (stationName !== undefined && stationName.trim() !== '') updateFields.stationName = stationName.trim();
-        if (address !== undefined && address.trim() !== '') updateFields.address = address.trim();
-        if (status !== undefined && ['active', 'inactive'].includes(status)) updateFields.status = status;
-        if (type !== undefined && ['fuel', 'ev'].includes(type)) updateFields.type = type;
+        if (stationName !== undefined) {
+            if (typeof stationName !== 'string' || !stationName.trim()) {
+                return res.status(400).json({ message: 'Station name cannot be empty' });
+            }
+            updateFields.stationName = stationName.trim();
+        }
+        if (address !== undefined) {
+            if (typeof address !== 'string' || !address.trim()) {
+                return res.status(400).json({ message: 'Station address cannot be empty' });
+            }
+            updateFields.address = address.trim();
+        }
+        if (status !== undefined) {
+            if (!['active', 'inactive'].includes(status)) {
+                return res.status(400).json({ message: 'Invalid station status' });
+            }
+            updateFields.status = status;
+        }
+        if (type !== undefined) {
+            if (!['fuel', 'ev'].includes(type)) {
+                return res.status(400).json({ message: 'Invalid station type' });
+            }
+            updateFields.type = type;
+        }
 
         const targetType = updateFields.type || station.type;
         if (targetType === 'fuel') {
-            if (dieselPrice !== undefined && dieselPrice !== '') {
+            if (dieselPrice !== undefined) {
                 const parsed = parsePositivePrice(dieselPrice);
-                if (Number.isNaN(parsed)) return res.status(400).json({ message: 'Diesel price must be positive' });
+                if (!parsed || Number.isNaN(parsed)) {
+                    return res.status(400).json({ message: 'Diesel price must be a positive number' });
+                }
                 updateFields.dieselPrice = parsed;
             }
-            if (petrolPrice !== undefined && petrolPrice !== '') {
+            if (petrolPrice !== undefined) {
                 const parsed = parsePositivePrice(petrolPrice);
-                if (Number.isNaN(parsed)) return res.status(400).json({ message: 'Petrol price must be positive' });
+                if (!parsed || Number.isNaN(parsed)) {
+                    return res.status(400).json({ message: 'Petrol price must be a positive number' });
+                }
                 updateFields.petrolPrice = parsed;
             }
-        } else if (evPricePerKwh !== undefined && evPricePerKwh !== '') {
-            const parsed = parsePositivePrice(evPricePerKwh);
-            if (Number.isNaN(parsed)) return res.status(400).json({ message: 'EV price per kWh must be positive' });
-            updateFields.evPricePerKwh = parsed;
+
+            const effectiveDiesel = updateFields.dieselPrice ?? station.dieselPrice;
+            const effectivePetrol = updateFields.petrolPrice ?? station.petrolPrice;
+            if (!Number.isFinite(effectiveDiesel) || effectiveDiesel <= 0 || !Number.isFinite(effectivePetrol) || effectivePetrol <= 0) {
+                return res.status(400).json({ message: 'Valid positive diesel and petrol prices are required for fuel stations' });
+            }
+        } else {
+            if (evPricePerKwh !== undefined) {
+                const parsed = parsePositivePrice(evPricePerKwh);
+                if (!parsed || Number.isNaN(parsed)) {
+                    return res.status(400).json({ message: 'EV price per kWh must be a positive number' });
+                }
+                updateFields.evPricePerKwh = parsed;
+            }
+
+            const effectiveEv = updateFields.evPricePerKwh ?? station.evPricePerKwh;
+            if (!Number.isFinite(effectiveEv) || effectiveEv <= 0) {
+                return res.status(400).json({ message: 'A valid positive EV price per kWh is required for EV stations' });
+            }
         }
 
         updateFields.updatedAt = Date.now();
@@ -211,24 +256,31 @@ exports.updateStation = async (req, res) => {
             { new: true }
         );
 
-        res.json(station);
+        const pendingOrdersCount = await Order.countDocuments({
+            stationId: station._id,
+            status: 'pending'
+        });
+
+        res.json({
+            ...station.toObject(),
+            pendingOrdersCount
+        });
     } catch (err) {
-        console.error(err.message);
-        res.status(500).json({ message: 'Server Error' });
+        next(err);
     }
 };
 
-// @desc    Delete a station
+// @desc    Soft-delete a station (preserves historical order references & earnings)
 // @route   DELETE /api/stations/:id
 // @access  Private (Seller only)
-exports.deleteStation = async (req, res) => {
+exports.deleteStation = async (req, res, next) => {
     try {
         if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
             return res.status(400).json({ message: 'Invalid station ID' });
         }
 
         const station = await Station.findById(req.params.id);
-        if (!station) {
+        if (!station || station.isDeleted) {
             return res.status(404).json({ message: 'Station not found' });
         }
 
@@ -247,10 +299,16 @@ exports.deleteStation = async (req, res) => {
             });
         }
 
-        await Station.findByIdAndDelete(req.params.id);
+        await Station.findByIdAndUpdate(req.params.id, {
+            $set: {
+                isDeleted: true,
+                status: 'inactive',
+                deletedAt: new Date(),
+                updatedAt: Date.now()
+            }
+        });
         res.json({ message: 'Station removed' });
     } catch (err) {
-        console.error(err.message);
-        res.status(500).json({ message: 'Server Error' });
+        next(err);
     }
 };

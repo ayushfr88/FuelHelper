@@ -4,7 +4,10 @@ const Razorpay = require('razorpay');
 const crypto = require('crypto');
 
 let _razorpay = null;
+let _customRazorpay = null;
+
 function getRazorpay() {
+    if (_customRazorpay) return _customRazorpay;
     if (_razorpay) return _razorpay;
     const key_id = process.env.RAZORPAY_KEY_ID;
     const key_secret = process.env.RAZORPAY_KEY_SECRET;
@@ -15,13 +18,27 @@ function getRazorpay() {
     return _razorpay;
 }
 
+exports._setRazorpayClient = (client) => {
+    _customRazorpay = client || null;
+};
+
 /**
- * Verify Razorpay HMAC SHA-256 payment signature.
+ * Verify Razorpay HMAC SHA-256 payment signature using constant-time comparison.
  */
 function verifyRazorpaySignature(orderId, paymentId, signature, secret) {
-    const shasum = crypto.createHmac('sha256', secret);
-    shasum.update(`${orderId}|${paymentId}`);
-    return shasum.digest('hex') === signature;
+    if (typeof orderId !== 'string' || typeof paymentId !== 'string' || typeof signature !== 'string' || typeof secret !== 'string') {
+        return false;
+    }
+    const expected = crypto.createHmac('sha256', secret)
+        .update(`${orderId}|${paymentId}`)
+        .digest('hex');
+
+    const expectedBuf = Buffer.from(expected, 'utf8');
+    const sigBuf = Buffer.from(signature, 'utf8');
+    if (expectedBuf.length !== sigBuf.length) {
+        return false;
+    }
+    return crypto.timingSafeEqual(expectedBuf, sigBuf);
 }
 
 exports.verifyRazorpaySignature = verifyRazorpaySignature;
@@ -76,7 +93,7 @@ exports.createPaymentIntent = async (req, res) => {
     }
 };
 
-// @desc    Verify Razorpay Payment
+// @desc    Verify Razorpay Payment (idempotent & concurrency-safe)
 // @route   POST /api/wallet/verify-payment
 // @access  Private
 exports.verifyPayment = async (req, res) => {
@@ -106,6 +123,9 @@ exports.verifyPayment = async (req, res) => {
         }
 
         if (transaction.status === 'completed') {
+            if (transaction.razorpayPaymentId && transaction.razorpayPaymentId !== razorpay_payment_id) {
+                return res.status(409).json({ message: 'Order already verified with a different payment ID' });
+            }
             const user = await User.findById(req.user.id);
             return res.json({
                 message: 'Payment already processed',
@@ -114,28 +134,115 @@ exports.verifyPayment = async (req, res) => {
             });
         }
 
-        const order = await getRazorpay().orders.fetch(razorpay_order_id);
-        const amountAdded = order.amount / 100;
-
-        const updatedUser = await User.findByIdAndUpdate(
-            req.user.id,
-            { $inc: { walletBalance: amountAdded } },
-            { new: true }
-        );
-
-        if (!updatedUser) {
-            return res.status(404).json({ message: 'User not found' });
+        if (transaction.status === 'failed') {
+            return res.status(400).json({ message: 'Payment transaction has failed' });
         }
 
-        transaction.status = 'completed';
-        transaction.razorpayPaymentId = razorpay_payment_id;
-        await transaction.save();
-
-        res.json({
-            message: 'Payment successful',
-            walletBalance: updatedUser.walletBalance,
-            amountAdded
+        const reusedPayment = await Transaction.findOne({
+            razorpayPaymentId: razorpay_payment_id,
+            _id: { $ne: transaction._id }
         });
+        if (reusedPayment) {
+            return res.status(409).json({ message: 'Payment ID has already been used for another transaction' });
+        }
+
+        const razorpayClient = getRazorpay();
+        const order = await razorpayClient.orders.fetch(razorpay_order_id);
+        const payment = await razorpayClient.payments.fetch(razorpay_payment_id);
+
+        const expectedPaise = Math.round(transaction.amount * 100);
+        if (
+            !order ||
+            order.id !== razorpay_order_id ||
+            order.currency !== transaction.currency ||
+            order.amount !== expectedPaise
+        ) {
+            return res.status(400).json({ message: 'Razorpay order details do not match expected transaction' });
+        }
+
+        if (
+            !payment ||
+            payment.id !== razorpay_payment_id ||
+            payment.order_id !== razorpay_order_id ||
+            payment.currency !== transaction.currency ||
+            payment.amount !== expectedPaise ||
+            payment.status !== 'captured'
+        ) {
+            return res.status(400).json({ message: 'Razorpay payment is not valid or not captured' });
+        }
+
+        let claimed = null;
+        try {
+            claimed = await Transaction.findOneAndUpdate(
+                {
+                    _id: transaction._id,
+                    userId: req.user.id,
+                    status: 'created'
+                },
+                {
+                    $set: {
+                        status: 'processing',
+                        razorpayPaymentId: razorpay_payment_id
+                    }
+                },
+                { new: true }
+            );
+        } catch (claimErr) {
+            if (claimErr.code === 11000) {
+                return res.status(409).json({ message: 'Payment verification already processed or in progress' });
+            }
+            throw claimErr;
+        }
+
+        if (!claimed) {
+            const latest = await Transaction.findById(transaction._id);
+            if (latest && latest.status === 'completed' && latest.razorpayPaymentId === razorpay_payment_id) {
+                const user = await User.findById(req.user.id);
+                return res.json({
+                    message: 'Payment already processed',
+                    walletBalance: user ? user.walletBalance : 0,
+                    amountAdded: latest.amount
+                });
+            }
+            return res.status(409).json({ message: 'Payment verification is already in progress' });
+        }
+
+        const amountAdded = Math.round(order.amount) / 100;
+        let updatedUser = null;
+        try {
+            updatedUser = await User.findByIdAndUpdate(
+                req.user.id,
+                { $inc: { walletBalance: amountAdded } },
+                { new: true }
+            );
+
+            if (!updatedUser) {
+                await Transaction.findByIdAndUpdate(claimed._id, {
+                    $set: { status: 'created', razorpayPaymentId: null }
+                });
+                return res.status(404).json({ message: 'User not found' });
+            }
+
+            await Transaction.findByIdAndUpdate(claimed._id, {
+                $set: { status: 'completed', razorpayPaymentId: razorpay_payment_id }
+            });
+
+            return res.json({
+                message: 'Payment successful',
+                walletBalance: updatedUser.walletBalance,
+                amountAdded
+            });
+        } catch (creditErr) {
+            if (updatedUser) {
+                await User.findByIdAndUpdate(req.user.id, {
+                    $inc: { walletBalance: -amountAdded }
+                }).catch(() => {});
+            }
+            await Transaction.findByIdAndUpdate(claimed._id, {
+                $set: { status: 'created', razorpayPaymentId: null }
+            }).catch(() => {});
+            throw creditErr;
+        }
     } catch (err) {
         console.error('Error verifying razorpay payment:', err);
         res.status(500).json({ message: 'Server error' });

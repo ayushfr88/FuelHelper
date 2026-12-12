@@ -13,7 +13,9 @@ const TransactionSchema = new mongoose.Schema({
     },
     razorpayPaymentId: {
         type: String,
-        default: null
+        default: null,
+        unique: true,
+        sparse: true
     },
     amount: {
         type: Number,
@@ -25,7 +27,7 @@ const TransactionSchema = new mongoose.Schema({
     },
     status: {
         type: String,
-        enum: ['created', 'completed', 'failed'],
+        enum: ['created', 'processing', 'completed', 'failed'],
         default: 'created'
     },
     createdAt: {

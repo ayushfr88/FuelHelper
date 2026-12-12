@@ -3,11 +3,13 @@ import { Mail, Lock, ArrowLeft } from 'lucide-react';
 import Button from '../components/ui/Button';
 import Logo from '../components/ui/Logo';
 import { Link, useNavigate } from 'react-router-dom';
-import { useGoogleLogin } from '@react-oauth/google';
+import { GoogleLogin } from '@react-oauth/google';
 import { API_BASE_URL } from '../config/api';
+import { useAuth } from '../context/AuthContext';
 
 const LoginPage = () => {
     const navigate = useNavigate();
+    const { login } = useAuth();
     const [formData, setFormData] = useState({
         email: '',
         password: ''
@@ -15,46 +17,47 @@ const LoginPage = () => {
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState(null);
 
-    const handleGoogleLogin = useGoogleLogin({
-        onSuccess: async (tokenResponse) => {
-            try {
-                setLoading(true);
-                setError(null);
-                
-                const response = await fetch(`${API_BASE_URL}/api/auth/google`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ credential: tokenResponse.access_token })
-                });
-
-                const data = await response.json();
-
-                if (!response.ok) {
-                    throw new Error(data.message || 'Google Login failed');
-                }
-
-                localStorage.setItem('user', JSON.stringify(data.user));
-                localStorage.setItem('token', data.token);
-
-                if (data.user.role === 'customer') {
-                    navigate('/dashboard');
-                } else if (data.user.role === 'seller') {
-                    navigate('/seller-dashboard');
-                } else if (data.user.role === 'delivery_man') {
-                    navigate('/delivery-dashboard');
-                } else {
-                    navigate('/');
-                }
-            } catch (err) {
-                setError(err.message);
-            } finally {
-                setLoading(false);
-            }
-        },
-        onError: () => {
-            setError('Google Login failed');
+    const navigateByRole = (role) => {
+        if (role === 'customer') {
+            navigate('/dashboard');
+        } else if (role === 'seller') {
+            navigate('/seller-dashboard');
+        } else if (role === 'delivery_man') {
+            navigate('/delivery-dashboard');
+        } else {
+            navigate('/');
         }
-    });
+    };
+
+    const handleGoogleSuccess = async (credentialResponse) => {
+        if (!credentialResponse?.credential) {
+            setError('Google ID token was not provided');
+            return;
+        }
+        try {
+            setLoading(true);
+            setError(null);
+
+            const response = await fetch(`${API_BASE_URL}/api/auth/google`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ credential: credentialResponse.credential })
+            });
+
+            const data = await response.json();
+
+            if (!response.ok) {
+                throw new Error(data.message || 'Google Login failed');
+            }
+
+            login(data.token, data.user);
+            navigateByRole(data.user.role);
+        } catch (err) {
+            setError(err.message);
+        } finally {
+            setLoading(false);
+        }
+    };
 
     const handleChange = (e) => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -85,21 +88,8 @@ const LoginPage = () => {
                 throw new Error(data.message || 'Login failed');
             }
 
-            // Store user data and token in localStorage
-            localStorage.setItem('user', JSON.stringify(data.user));
-            localStorage.setItem('token', data.token);
-            console.log('Login successful:', data.user);
-
-            if (data.user.role === 'customer') {
-                navigate('/dashboard');
-            } else if (data.user.role === 'seller') {
-                navigate('/seller-dashboard');
-            } else if (data.user.role === 'delivery_man') {
-                navigate('/delivery-dashboard');
-            } else {
-                navigate('/');
-            }
-
+            login(data.token, data.user);
+            navigateByRole(data.user.role);
         } catch (err) {
             setError(err.message);
         } finally {
@@ -109,7 +99,6 @@ const LoginPage = () => {
 
     return (
         <div className="min-h-screen bg-white flex flex-col md:flex-row">
-            {/* Left Side - Visuals */}
             <div className="hidden md:flex w-1/2 bg-neutral-900 relative overflow-hidden items-center justify-center p-12">
                 <div className="absolute inset-0 z-0 opacity-20">
                     <img
@@ -129,7 +118,6 @@ const LoginPage = () => {
                 </div>
             </div>
 
-            {/* Right Side - Form */}
             <div className="w-full md:w-1/2 flex items-center justify-center p-8 md:p-12 relative">
                 <Link to="/" className="absolute top-8 left-8 text-neutral-500 hover:text-primary transition-colors flex items-center gap-2 font-medium">
                     <ArrowLeft size={20} /> Back to Home
@@ -205,14 +193,15 @@ const LoginPage = () => {
                         <span className="relative bg-white px-4 text-sm text-neutral-500">OR</span>
                     </div>
 
-                    <button 
-                        type="button"
-                        onClick={() => handleGoogleLogin()}
-                        className="w-full py-3 border border-neutral-200 rounded-xl flex items-center justify-center gap-3 hover:bg-neutral-50 transition-all font-medium text-neutral-700 bg-white"
-                    >
-                        <img src="https://www.google.com/favicon.ico" alt="Google" className="w-5 h-5" />
-                        Continue with Google
-                    </button>
+                    <div className="flex justify-center">
+                        <GoogleLogin
+                            onSuccess={handleGoogleSuccess}
+                            onError={() => setError('Google Login failed')}
+                            text="continue_with"
+                            shape="rectangular"
+                            width="380"
+                        />
+                    </div>
 
                     <div className="mt-8 text-center text-sm text-neutral-500">
                         Don't have an account? <Link to="/signup" className="text-primary font-bold hover:underline">Create Account</Link>

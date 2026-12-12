@@ -2,10 +2,44 @@ const express = require('express');
 const cors = require('cors');
 const { notFound, errorHandler } = require('./middleware/errorMiddleware');
 
+const DEFAULT_DEV_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+
+function parseAllowedOrigins() {
+    const raw = process.env.CORS_ORIGINS;
+    if (raw && raw.trim()) {
+        return raw
+            .split(',')
+            .map((origin) => origin.trim())
+            .filter(Boolean);
+    }
+    return process.env.NODE_ENV === 'production' ? [] : DEFAULT_DEV_ORIGINS;
+}
+
+function buildCorsOptions() {
+    return {
+        origin(origin, callback) {
+            if (!origin) {
+                return callback(null, true);
+            }
+            const allowedOrigins = parseAllowedOrigins();
+            if (allowedOrigins.includes(origin)) {
+                return callback(null, true);
+            }
+            return callback(null, false);
+        },
+        methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+        allowedHeaders: ['Content-Type', 'x-auth-token'],
+        credentials: true,
+        optionsSuccessStatus: 204
+    };
+}
+
 const app = express();
+const corsOptions = buildCorsOptions();
 
 // Middleware
-app.use(cors());
+app.use(cors(corsOptions));
+app.options('*', cors(corsOptions));
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
 
@@ -30,5 +64,8 @@ app.use('/api/wallet', require('./routes/walletRoutes'));
 // 404 & Error Handling
 app.use(notFound);
 app.use(errorHandler);
+
+app.parseAllowedOrigins = parseAllowedOrigins;
+app.buildCorsOptions = buildCorsOptions;
 
 module.exports = app;

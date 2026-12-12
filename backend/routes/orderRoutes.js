@@ -5,6 +5,7 @@ const {
     getUserOrders,
     getStationOrders,
     updateOrderStatus,
+    cancelCustomerOrder,
     assignDeliveryMan,
     updateDeliveryStatus,
     getDeliveryTasks,
@@ -14,7 +15,8 @@ const auth = require('../middleware/authMiddleware');
 const authorize = require('../middleware/roleMiddleware');
 
 router.post('/', auth, authorize('customer'), createOrder);
-router.get('/', auth, getUserOrders);
+router.get('/', auth, authorize('customer'), getUserOrders);
+router.patch('/:id/cancel', auth, authorize('customer'), cancelCustomerOrder);
 router.get('/delivery-tasks', auth, authorize('delivery_man'), getDeliveryTasks);
 router.get('/station/:stationId', auth, authorize('seller'), getStationOrders);
 router.get('/seller-earnings', auth, authorize('seller'), getSellerEarnings);

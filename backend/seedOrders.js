@@ -41,6 +41,7 @@ const createMockOrders = async () => {
                 quantity: 50,
                 totalPrice: 4500,
                 status: 'completed',
+                deliveryStatus: 'delivered',
                 paymentMethod: 'cash',
                 paymentStatus: 'paid',
                 deliveryAddress: '123 Logistics Park',
@@ -54,6 +55,7 @@ const createMockOrders = async () => {
                 quantity: 20,
                 totalPrice: 2000,
                 status: 'completed',
+                deliveryStatus: 'delivered',
                 paymentMethod: 'wallet',
                 paymentStatus: 'paid',
                 deliveryAddress: '45 Industrial Estate',
@@ -67,15 +69,18 @@ const createMockOrders = async () => {
                 quantity: 10,
                 totalPrice: 1000,
                 status: 'cancelled',
+                deliveryAddress: '78 Outer Ring Road',
                 createdAt: new Date()
             }
         ];
 
         await Order.insertMany(orders);
         console.log('Mock orders created successfully!');
-        process.exit();
+        await mongoose.disconnect();
+        process.exit(0);
     } catch (err) {
         console.error(err);
+        await mongoose.disconnect().catch(() => {});
         process.exit(1);
     }
 };

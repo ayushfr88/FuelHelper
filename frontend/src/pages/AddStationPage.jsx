@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { MapPin, Check, ArrowLeft, Fuel, Zap } from 'lucide-react';
 import Button from '../components/ui/Button';
-import { API_BASE_URL } from '../config/api';
+import { API_BASE_URL, apiFetch } from '../config/api';
 
 const AddStationPage = () => {
     const navigate = useNavigate();
@@ -98,11 +98,10 @@ const AddStationPage = () => {
         }
 
         try {
-            const response = await fetch(`${API_BASE_URL}/api/stations`, {
+            const response = await apiFetch('/api/stations', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify(stationData)
             });

@@ -1,7 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { X, Fuel, ArrowRight, Zap, MapPin } from 'lucide-react';
 import Button from '../ui/Button';
-import { API_BASE_URL } from '../../config/api';
+import { apiFetch } from '../../config/api';
+
+const MAX_DELIVERY_ADDRESS_LENGTH = 300;
+const INVALID_DEFAULT_ADDRESSES = new Set([
+    'Detecting location...',
+    'Location access required',
+    'Unable to retrieve location',
+    'Geolocation not supported',
+    'Address unavailable',
+    'Address not found',
+    'Location not found'
+]);
 
 const OrderModal = ({ isOpen, onClose, station, initialValues, defaultAddress = '', onOrderSuccess }) => {
     const [fuelType, setFuelType] = useState('diesel');
@@ -16,10 +27,8 @@ const OrderModal = ({ isOpen, onClose, station, initialValues, defaultAddress = 
     const [walletBalance, setWalletBalance] = useState(0);
 
     const fetchWallet = async () => {
-        const token = localStorage.getItem('token');
-        if (!token) return;
         try {
-            const res = await fetch(`${API_BASE_URL}/api/wallet`, { headers: { 'x-auth-token': token } });
+            const res = await apiFetch('/api/wallet');
             if (res.ok) {
                 const data = await res.json();
                 setWalletBalance(data.walletBalance || 0);
@@ -41,8 +50,8 @@ const OrderModal = ({ isOpen, onClose, station, initialValues, defaultAddress = 
                 setFuelType(stationType === 'ev' ? 'ev' : 'diesel');
                 setQuantity('');
             }
-            const usableAddress = defaultAddress && !['Detecting location...', 'Location access required', 'Unable to retrieve location', 'Geolocation not supported', 'Address unavailable', 'Address not found', 'Location not found'].includes(defaultAddress)
-                ? defaultAddress
+            const usableAddress = defaultAddress && !INVALID_DEFAULT_ADDRESSES.has(defaultAddress)
+                ? defaultAddress.trim().slice(0, MAX_DELIVERY_ADDRESS_LENGTH)
                 : '';
             setDeliveryAddress(usableAddress);
             setTotalPrice(0);
@@ -73,23 +82,37 @@ const OrderModal = ({ isOpen, onClose, station, initialValues, defaultAddress = 
 
     const handleSubmit = async (e) => {
         e.preventDefault();
-        setLoading(true);
         setError(null);
 
+        const trimmedAddress = deliveryAddress.trim();
+        if (!trimmedAddress) {
+            setError('Please enter a valid delivery address');
+            return;
+        }
+        if (trimmedAddress.length > MAX_DELIVERY_ADDRESS_LENGTH) {
+            setError(`Delivery address must not exceed ${MAX_DELIVERY_ADDRESS_LENGTH} characters`);
+            return;
+        }
+
+        const parsedQty = parseFloat(quantity);
+        if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
+            setError('Please enter a valid positive quantity');
+            return;
+        }
+
+        setLoading(true);
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/orders`, {
+            const response = await apiFetch('/api/orders', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
                     stationId: station._id,
                     fuelType,
-                    quantity: parseFloat(quantity),
+                    quantity: parsedQty,
                     useWallet,
-                    deliveryAddress
+                    deliveryAddress: trimmedAddress
                 })
             });
 
@@ -201,11 +224,15 @@ const OrderModal = ({ isOpen, onClose, station, initialValues, defaultAddress = 
                             <input
                                 type="text"
                                 required
+                                maxLength={MAX_DELIVERY_ADDRESS_LENGTH}
                                 value={deliveryAddress}
                                 onChange={(e) => setDeliveryAddress(e.target.value)}
                                 placeholder="Enter delivery location / landmark"
                                 className="w-full p-3 bg-neutral-50 border border-neutral-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent transition-all text-sm"
                             />
+                            <p className="text-[11px] text-neutral-400 text-right">
+                                {deliveryAddress.trim().length}/{MAX_DELIVERY_ADDRESS_LENGTH}
+                            </p>
                         </div>
 
                         <div className="bg-neutral-900 rounded-xl p-6 text-white flex justify-between items-center">

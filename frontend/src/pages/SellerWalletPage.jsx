@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Wallet, IndianRupee, ArrowLeft, TrendingUp, ShoppingBag, Clock } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { API_BASE_URL } from '../config/api';
+import { apiFetch } from '../config/api';
 
 const SellerWalletPage = () => {
     const [balance, setBalance] = useState(0);
@@ -9,23 +9,14 @@ const SellerWalletPage = () => {
     const [earnings, setEarnings] = useState([]);
 
     const fetchData = async () => {
-        const token = localStorage.getItem('token');
-        if (!token) return;
-
         try {
-            // Fetch Balance
-            const balanceRes = await fetch(`${API_BASE_URL}/api/wallet`, {
-                headers: { 'x-auth-token': token }
-            });
+            const balanceRes = await apiFetch('/api/wallet');
             const balanceData = await balanceRes.json();
             if (balanceRes.ok) {
                 setBalance(balanceData.walletBalance);
             }
 
-            // Fetch Earnings History
-            const earningsRes = await fetch(`${API_BASE_URL}/api/orders/seller-earnings`, {
-                headers: { 'x-auth-token': token }
-            });
+            const earningsRes = await apiFetch('/api/orders/seller-earnings');
             if (earningsRes.ok) {
                 const earningsData = await earningsRes.json();
                 setEarnings(earningsData);

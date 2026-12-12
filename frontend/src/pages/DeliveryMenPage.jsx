@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { UserPlus, Trash2, Mail, Phone, Shield, ArrowLeft, Loader2 } from 'lucide-react';
 import Button from '../components/ui/Button';
 import Logo from '../components/ui/Logo';
-import { API_BASE_URL } from '../config/api';
+import { apiFetch } from '../config/api';
 
 const DeliveryMenPage = () => {
     const navigate = useNavigate();
@@ -24,16 +24,13 @@ const DeliveryMenPage = () => {
 
     const fetchDeliveryMen = async () => {
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/seller/delivery-men`, {
-                headers: { 'x-auth-token': token }
-            });
+            const response = await apiFetch('/api/seller/delivery-men');
             if (response.ok) {
                 const data = await response.json();
                 setDeliveryMen(data);
             }
         } catch (error) {
-            console.error("Error fetching delivery men:", error);
+            console.error('Error fetching delivery men:', error);
         } finally {
             setLoading(false);
         }
@@ -46,10 +43,8 @@ const DeliveryMenPage = () => {
     const handleRemoveDeliveryMan = async (deliveryManId, name) => {
         if (!window.confirm(`Remove access for ${name}?`)) return;
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/seller/delivery-men/${deliveryManId}`, {
-                method: 'DELETE',
-                headers: { 'x-auth-token': token }
+            const response = await apiFetch(`/api/seller/delivery-men/${deliveryManId}`, {
+                method: 'DELETE'
             });
             if (response.ok) {
                 setDeliveryMen(deliveryMen.filter((dm) => dm._id !== deliveryManId));
@@ -67,12 +62,10 @@ const DeliveryMenPage = () => {
         e.preventDefault();
         setSubmitting(true);
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/seller/delivery-men`, {
+            const response = await apiFetch('/api/seller/delivery-men', {
                 method: 'POST',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify(formData)
             });

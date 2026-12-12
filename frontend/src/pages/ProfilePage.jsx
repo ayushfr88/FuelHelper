@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import DashboardNavbar from '../components/dashboard/DashboardNavbar';
 import { User, Mail, Phone, Shield, ArrowLeft, X, Lock } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import Button from '../components/ui/Button';
-import { API_BASE_URL } from '../config/api';
+import { apiFetch } from '../config/api';
+import { useAuth } from '../context/AuthContext';
 
 const ProfilePage = () => {
-    const navigate = useNavigate();
-    const [user, setUser] = useState(null);
+    const { user, updateUser } = useAuth();
     const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
 
     // Password Form State
@@ -24,13 +24,10 @@ const ProfilePage = () => {
     const [phoneNumber, setPhoneNumber] = useState('');
 
     useEffect(() => {
-        const storedUser = localStorage.getItem('user');
-        if (storedUser) {
-            const parsedUser = JSON.parse(storedUser);
-            setUser(parsedUser);
-            setPhoneNumber(parsedUser.phone || '');
+        if (user) {
+            setPhoneNumber(user.phone || '');
         }
-    }, [navigate]);
+    }, [user]);
 
     const handleImageUpload = async (e) => {
         const file = e.target.files[0];
@@ -48,12 +45,10 @@ const ProfilePage = () => {
             const base64Image = reader.result;
 
             try {
-                const token = localStorage.getItem('token');
-                const response = await fetch(`${API_BASE_URL}/api/auth/profile`, {
+                const response = await apiFetch('/api/auth/profile', {
                     method: 'PUT',
                     headers: {
-                        'Content-Type': 'application/json',
-                        'x-auth-token': token
+                        'Content-Type': 'application/json'
                     },
                     body: JSON.stringify({ profilePicture: base64Image })
                 });
@@ -64,9 +59,7 @@ const ProfilePage = () => {
                     throw new Error(data.message || 'Failed to update profile picture');
                 }
 
-                const updatedUser = { ...user, profilePicture: data.profilePicture };
-                setUser(updatedUser);
-                localStorage.setItem('user', JSON.stringify(updatedUser));
+                updateUser({ ...user, profilePicture: data.profilePicture });
 
             } catch (err) {
                 alert(err.message);
@@ -77,12 +70,10 @@ const ProfilePage = () => {
     const handleSavePhone = async () => {
         setLoading(true);
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/auth/profile`, {
+            const response = await apiFetch('/api/auth/profile', {
                 method: 'PUT',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ phone: phoneNumber })
             });
@@ -93,10 +84,7 @@ const ProfilePage = () => {
                 throw new Error(data.message || 'Failed to update profile');
             }
 
-            // Update local state and localStorage
-            const updatedUser = { ...user, phone: data.phone };
-            setUser(updatedUser);
-            localStorage.setItem('user', JSON.stringify(updatedUser));
+            updateUser({ ...user, phone: data.phone });
             setIsEditingPhone(false);
 
         } catch (err) {
@@ -124,12 +112,10 @@ const ProfilePage = () => {
         setLoading(true);
 
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/auth/update-password`, {
+            const response = await apiFetch('/api/auth/update-password', {
                 method: 'PUT',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({
                     currentPassword: passwords.currentPassword,

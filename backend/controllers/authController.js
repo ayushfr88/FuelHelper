@@ -1,10 +1,25 @@
 const User = require('../models/User');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const { OAuth2Client } = require('google-auth-library');
 const { getJwtSecret } = require('../config/auth');
 
 const ALLOWED_SIGNUP_ROLES = ['customer', 'seller'];
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+async function defaultVerifyGoogleIdToken(idToken, clientId) {
+    const client = new OAuth2Client(clientId);
+    const ticket = await client.verifyIdToken({
+        idToken,
+        audience: clientId
+    });
+    return ticket.getPayload();
+}
+
+let verifyGoogleIdTokenImpl = defaultVerifyGoogleIdToken;
+exports._setGoogleTokenVerifier = (fn) => {
+    verifyGoogleIdTokenImpl = fn || defaultVerifyGoogleIdToken;
+};
 
 const generateToken = (id) => {
     return jwt.sign({ user: { id } }, getJwtSecret(), {
@@ -100,27 +115,34 @@ exports.loginUser = async (req, res) => {
     }
 };
 
-// @desc    Authenticate or Register user with Google
+// @desc    Authenticate or Register user with Google ID Token
 // @route   POST /api/auth/google
 // @access  Public
 exports.googleLogin = async (req, res) => {
     try {
         const { credential } = req.body;
-        if (!credential) {
-            return res.status(400).json({ message: 'Google credential is required' });
+        if (!credential || typeof credential !== 'string' || !credential.trim()) {
+            return res.status(400).json({ message: 'Google ID token is required' });
         }
 
-        const googleRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-            headers: { Authorization: `Bearer ${credential}` }
-        });
-
-        if (!googleRes.ok) {
-            return res.status(400).json({ message: 'Invalid Google token' });
+        const googleClientId = process.env.GOOGLE_CLIENT_ID;
+        if (!googleClientId || googleClientId === 'dummy-client-id' || googleClientId === 'your_google_client_id') {
+            return res.status(500).json({ message: 'Google authentication is not configured on the server' });
         }
 
-        const payload = await googleRes.json();
-        if (!payload.email) {
-            return res.status(400).json({ message: 'Google account email not available' });
+        let payload;
+        try {
+            payload = await verifyGoogleIdTokenImpl(credential.trim(), googleClientId);
+        } catch {
+            return res.status(401).json({ message: 'Invalid or expired Google token' });
+        }
+
+        if (!payload || payload.aud !== googleClientId) {
+            return res.status(401).json({ message: 'Invalid Google token audience' });
+        }
+
+        if (!payload.email || payload.email_verified !== true) {
+            return res.status(401).json({ message: 'Google account email is not verified' });
         }
 
         const normalizedEmail = payload.email.trim().toLowerCase();
@@ -129,7 +151,7 @@ exports.googleLogin = async (req, res) => {
         if (!user) {
             const randomPassword = crypto.randomBytes(20).toString('hex');
             user = new User({
-                name: payload.name || normalizedEmail.split('@')[0],
+                name: (payload.name && payload.name.trim()) || normalizedEmail.split('@')[0],
                 email: normalizedEmail,
                 password: randomPassword,
                 role: 'customer',

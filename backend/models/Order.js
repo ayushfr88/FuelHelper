@@ -54,9 +54,15 @@ const OrderSchema = new mongoose.Schema({
         enum: ['unpaid', 'paid'],
         default: 'unpaid'
     },
+    isSettling: {
+        type: Boolean,
+        default: false
+    },
     deliveryAddress: {
         type: String,
-        default: ''
+        required: true,
+        trim: true,
+        maxlength: 300
     },
     createdAt: {
         type: Date,

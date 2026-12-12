@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, X, Clock, User, Droplet, Calendar, Zap, MapPin } from 'lucide-react';
 import Button from '../components/ui/Button';
-import { API_BASE_URL } from '../config/api';
+import { apiFetch } from '../config/api';
 
 const StationOrdersPage = () => {
     const { stationId } = useParams();
@@ -11,11 +11,9 @@ const StationOrdersPage = () => {
     const [deliveryMen, setDeliveryMen] = useState([]);
     const [loading, setLoading] = useState(true);
 
-    const fetchDeliveryMen = useCallback(async (token) => {
+    const fetchDeliveryMen = useCallback(async () => {
         try {
-            const response = await fetch(`${API_BASE_URL}/api/seller/delivery-men`, {
-                headers: { 'x-auth-token': token }
-            });
+            const response = await apiFetch('/api/seller/delivery-men');
             if (response.ok) {
                 const data = await response.json();
                 setDeliveryMen(data);
@@ -25,12 +23,9 @@ const StationOrdersPage = () => {
         }
     }, []);
 
-    const fetchOrders = useCallback(async (token) => {
+    const fetchOrders = useCallback(async () => {
         try {
-            const response = await fetch(`${API_BASE_URL}/api/orders/station/${stationId}`, {
-                headers: { 'x-auth-token': token }
-            });
-
+            const response = await apiFetch(`/api/orders/station/${stationId}`);
             if (response.ok) {
                 const data = await response.json();
                 setOrders(data);
@@ -45,31 +40,24 @@ const StationOrdersPage = () => {
     }, [stationId]);
 
     useEffect(() => {
-        const token = localStorage.getItem('token');
-        if (token) {
-            fetchOrders(token);
-            fetchDeliveryMen(token);
-        } else {
-            setLoading(false);
-        }
+        fetchOrders();
+        fetchDeliveryMen();
     }, [fetchOrders, fetchDeliveryMen]);
 
-    const handleAssignDelivery = async (orderId, deliveryManId) => {
+    const handleAssignDelivery = async (orderId, deliveryManId, reassign = false) => {
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/assign`, {
+            const response = await apiFetch(`/api/orders/${orderId}/assign`, {
                 method: 'PATCH',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
-                body: JSON.stringify({ deliveryManId })
+                body: JSON.stringify({ deliveryManId, reassign })
             });
 
             if (response.ok) {
                 const updatedOrder = await response.json();
                 setOrders((prev) => prev.map((o) => (o._id === updatedOrder._id ? updatedOrder : o)));
-                alert('Delivery man assigned successfully!');
+                alert(reassign ? 'Delivery partner reassigned successfully!' : 'Delivery man assigned successfully!');
             } else {
                 const err = await response.json();
                 alert(err.message || 'Failed to assign delivery man');
@@ -81,12 +69,10 @@ const StationOrdersPage = () => {
 
     const handleStatusUpdate = async (orderId, newStatus) => {
         try {
-            const token = localStorage.getItem('token');
-            const response = await fetch(`${API_BASE_URL}/api/orders/${orderId}/status`, {
+            const response = await apiFetch(`/api/orders/${orderId}/status`, {
                 method: 'PATCH',
                 headers: {
-                    'Content-Type': 'application/json',
-                    'x-auth-token': token
+                    'Content-Type': 'application/json'
                 },
                 body: JSON.stringify({ status: newStatus })
             });
@@ -214,7 +200,11 @@ const StationOrdersPage = () => {
                         ) : (
                             <div className="divide-y divide-neutral-100">
                                 {pastOrders.map((order) => {
-                                    const assignedName = order.deliveryManId?.name || deliveryMen.find((dm) => dm._id === order.deliveryManId)?.name || 'Delivery Specialist';
+                                    const assignedId = order.deliveryManId?._id || order.deliveryManId || '';
+                                    const assignedName = order.deliveryManId?.name || deliveryMen.find((dm) => dm._id === assignedId)?.name || 'Delivery Specialist';
+                                    const canAssignInitial = order.status === 'accepted' && !assignedId;
+                                    const canReassignBeforePickup = order.status === 'accepted' && order.deliveryStatus === 'assigned' && Boolean(assignedId);
+
                                     return (
                                         <div key={order._id} className="p-4 sm:p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hover:bg-neutral-50 transition-colors">
                                             <div>
@@ -240,7 +230,7 @@ const StationOrdersPage = () => {
                                                         <MapPin size={12} /> {order.deliveryAddress}
                                                     </div>
                                                 )}
-                                                {order.deliveryManId && (
+                                                {assignedId && (
                                                     <div className="text-xs font-bold text-orange-600 mt-1 flex items-center gap-1">
                                                         <User size={12} /> Assigned to: {assignedName}
                                                         <span className="text-neutral-400 capitalize">({order.deliveryStatus.replace(/_/g, ' ')})</span>
@@ -249,31 +239,42 @@ const StationOrdersPage = () => {
                                             </div>
 
                                             <div className="flex flex-col gap-2 items-end">
-                                                {order.status === 'accepted' && !order.deliveryManId && (
-                                                    <div className="flex flex-col gap-2">
-                                                        <select
-                                                            className="text-xs p-2 rounded border border-neutral-200 outline-none focus:border-green-500"
-                                                            onChange={(e) => {
-                                                                if (e.target.value) handleAssignDelivery(order._id, e.target.value);
-                                                            }}
-                                                            defaultValue=""
-                                                        >
-                                                            <option value="" disabled>Assign Delivery Man</option>
-                                                            {deliveryMen.map((dm) => (
-                                                                <option key={dm._id} value={dm._id}>{dm.name}</option>
-                                                            ))}
-                                                        </select>
-                                                    </div>
+                                                {canAssignInitial && (
+                                                    <select
+                                                        className="text-xs p-2 rounded border border-neutral-200 outline-none focus:border-green-500"
+                                                        onChange={(e) => {
+                                                            if (e.target.value) handleAssignDelivery(order._id, e.target.value, false);
+                                                        }}
+                                                        defaultValue=""
+                                                    >
+                                                        <option value="" disabled>Assign Delivery Man</option>
+                                                        {deliveryMen.map((dm) => (
+                                                            <option key={dm._id} value={dm._id}>{dm.name}</option>
+                                                        ))}
+                                                    </select>
                                                 )}
 
-                                                {order.status === 'accepted' && (
-                                                    <Button
-                                                        size="sm"
-                                                        onClick={() => handleStatusUpdate(order._id, 'completed')}
-                                                        className="bg-neutral-900 text-white hover:bg-neutral-800"
+                                                {canReassignBeforePickup && (
+                                                    <select
+                                                        className="text-xs p-2 rounded border border-neutral-200 outline-none focus:border-orange-500"
+                                                        value=""
+                                                        onChange={(e) => {
+                                                            if (e.target.value) handleAssignDelivery(order._id, e.target.value, true);
+                                                        }}
                                                     >
-                                                        Mark Done
-                                                    </Button>
+                                                        <option value="" disabled>Reassign Partner</option>
+                                                        {deliveryMen
+                                                            .filter((dm) => dm._id !== assignedId)
+                                                            .map((dm) => (
+                                                                <option key={dm._id} value={dm._id}>{dm.name}</option>
+                                                            ))}
+                                                    </select>
+                                                )}
+
+                                                {order.status === 'accepted' && assignedId && order.deliveryStatus !== 'delivered' && (
+                                                    <span className="text-xs text-neutral-500 italic">
+                                                        Awaiting delivery confirmation
+                                                    </span>
                                                 )}
                                             </div>
                                         </div>

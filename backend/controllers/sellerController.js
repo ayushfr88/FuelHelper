@@ -34,15 +34,22 @@ exports.getEarnings = async (req, res) => {
 
         const stations = await Station.find({ sellerId });
 
-        const stationBreakdown = stations.map((station) => {
-            const stationStat = stats.find((s) => s._id && s._id.toString() === station._id.toString());
-            return {
-                stationId: station._id,
-                stationName: station.stationName,
-                earnings: stationStat ? stationStat.totalEarnings : 0,
-                ordersCount: stationStat ? stationStat.totalOrders : 0
-            };
-        });
+        const stationBreakdown = stations
+            .filter((station) => {
+                const hasOrders = stats.some((s) => s._id && s._id.toString() === station._id.toString());
+                return !station.isDeleted || hasOrders;
+            })
+            .map((station) => {
+                const stationStat = stats.find((s) => s._id && s._id.toString() === station._id.toString());
+                return {
+                    stationId: station._id,
+                    stationName: station.isDeleted ? `${station.stationName} (Removed)` : station.stationName,
+                    status: station.status || 'active',
+                    isDeleted: Boolean(station.isDeleted),
+                    earnings: stationStat ? stationStat.totalEarnings : 0,
+                    ordersCount: stationStat ? stationStat.totalOrders : 0
+                };
+            });
 
         res.json({
             totalEarnings,
@@ -58,12 +65,16 @@ exports.getEarnings = async (req, res) => {
 // @desc    Register a new delivery man
 // @route   POST /api/seller/delivery-men
 // @access  Private (Seller only)
-exports.registerDeliveryMan = async (req, res) => {
+exports.registerDeliveryMan = async (req, res, next) => {
     try {
         const { name, email, password, phone } = req.body;
 
-        if (!name || !name.trim() || !email || !password) {
+        if (!name || typeof name !== 'string' || !name.trim() || !email || !password) {
             return res.status(400).json({ message: 'Name, email, and password are required' });
+        }
+
+        if (name.trim().length > 100) {
+            return res.status(400).json({ message: 'Name must not exceed 100 characters' });
         }
 
         const normalizedEmail = email.trim().toLowerCase();
@@ -71,8 +82,13 @@ exports.registerDeliveryMan = async (req, res) => {
             return res.status(400).json({ message: 'Please provide a valid email address' });
         }
 
-        if (password.length < 6) {
-            return res.status(400).json({ message: 'Password must be at least 6 characters long' });
+        if (typeof password !== 'string' || password.length < 6 || password.length > 128) {
+            return res.status(400).json({ message: 'Password must be between 6 and 128 characters long' });
+        }
+
+        const trimmedPhone = phone ? String(phone).trim() : '';
+        if (trimmedPhone.length > 30) {
+            return res.status(400).json({ message: 'Phone number must not exceed 30 characters' });
         }
 
         const existingUser = await User.findOne({ email: normalizedEmail });
@@ -84,7 +100,7 @@ exports.registerDeliveryMan = async (req, res) => {
             name: name.trim(),
             email: normalizedEmail,
             password,
-            phone: phone ? phone.trim() : '',
+            phone: trimmedPhone,
             role: 'delivery_man',
             sellerId: req.user.id
         });
@@ -99,8 +115,7 @@ exports.registerDeliveryMan = async (req, res) => {
             role: user.role
         });
     } catch (err) {
-        console.error(err.message);
-        res.status(500).json({ message: 'Server Error' });
+        next(err);
     }
 };
 
